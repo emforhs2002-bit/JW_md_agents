@@ -161,3 +161,19 @@ test('문장 점검은 되풀이되는 말투를 찾고, 자연스러운 글은 
     { name: '단정의 세기', removed: ['예정'], added: [] },
   ])
 })
+
+test('대장이 말을 전하는 직원은 대표만 부를 수 있고, 그 이름으로는 대장만 말을 남긴다', () => {
+  const muse = { id: 'relay', name: '전달이', engine: 'muse', kind: 'subagent', relay: true, room: 'mkt', strength: '크롬으로 말을 전함' }
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ employees: [muse] }))
+  const out = office(['chat', '@전달이 요즘 인스타 어때?'])
+  assert.equal(out.code, 0, out.text)
+  assert.deepEqual(inbox().map(one => [one.from, one.text]), [['boss', '[전달이에게 전하기] @전달이 요즘 인스타 어때?']])
+  assert.equal(said().some(([from]) => from === 'relay'), false, 'AI가 전달 직원의 답을 지어내지 않는다')
+
+  const config = { ...DEFAULT_CONFIG, employees: [...DEFAULT_CONFIG.employees, muse] }
+  assert.deepEqual(readReply('물어볼게요.\n@전달이 어때요?', { id: 'blog', name: '블로그 작가' }, config).mentions, [])
+
+  assert.equal(office(['say', '--as', 'relay', '잘 되고 있어요']).code, 0)
+  assert.deepEqual(said().at(-1), ['relay', '잘 되고 있어요'])
+  assert.notEqual(office(['say', '--as', 'blog', '지어낸 말']).code, 0)
+})

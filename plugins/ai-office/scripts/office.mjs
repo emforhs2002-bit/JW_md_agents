@@ -12,7 +12,7 @@ import { applyJob, cancelJob, runJob, saveReport, undoJob, VERDICT } from '../li
 import { postChat, stopChat } from '../lib/chat.mjs'
 import { addDepartment, listAdded, listCatalog, removeDepartment } from '../lib/departments.mjs'
 import { officeUrl, serverFile, startServer } from '../lib/server.mjs'
-import { captainAlive, currentOrder, dropOrder, jobDir, loadConfig, openProject, readEvents, readJob, readJson, readState, say } from '../lib/store.mjs'
+import { captainAlive, currentOrder, dropOrder, jobDir, loadConfig, openProject, readEvents, readJob, readJson, readState, say, setStatus } from '../lib/store.mjs'
 import { checkTone, compareFacts, describeTone } from '../lib/tone.mjs'
 
 const HELP = `AI 오피스
@@ -47,7 +47,7 @@ const { values: flags, positionals } = parseArgs({
     on: { type: 'string' }, engine: { type: 'string' }, thread: { type: 'string' }, 'no-fallback': { type: 'boolean' },
     'skip-review': { type: 'string' }, diff: { type: 'boolean' }, port: { type: 'string' }, 'no-browser': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' }, pose: { type: 'string' }, remove: { type: 'boolean' },
-    room: { type: 'string' }, detach: { type: 'boolean' }, stop: { type: 'boolean' }, before: { type: 'string' },
+    room: { type: 'string' }, detach: { type: 'boolean' }, stop: { type: 'boolean' }, working: { type: 'boolean' }, before: { type: 'string' },
   },
 })
 const [action, ...rest] = positionals
@@ -124,7 +124,12 @@ const actions = {
 
   async say(project) {
     if (!rest.length) throw new Error('할 말을 적어 주세요.')
-    say(project, 'captain', 'boss', rest.join(' '), { kind: 'report', ...currentOrder(project), ...(flags.thread ? { thread: flags.thread } : {}) })
+    // 대장이 말을 전하는 직원(relay)의 이름으로 남긴다. 다른 직원의 말은 지어낼 수 없다.
+    const who = flags.as ? loadConfig(project.root).employees.find(one => one.id === flags.as && one.relay) : null
+    if (flags.as && !who) throw new Error(`대장이 말을 전하는 직원이 아닙니다: ${flags.as}`)
+    if (flags.working) return void setStatus(project, who?.id ?? 'captain', 'working', rest.join(' '))
+    if (who) setStatus(project, who.id, 'idle', '')
+    say(project, who?.id ?? 'captain', 'boss', rest.join(' '), { kind: 'report', ...currentOrder(project), ...(flags.thread ? { thread: flags.thread } : {}) })
   },
 
   async tell(project) {

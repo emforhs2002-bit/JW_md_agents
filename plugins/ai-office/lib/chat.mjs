@@ -53,6 +53,12 @@ async function answer(project, config, place, message, quoted) {
       if (choice.isWork) return handOver(talk, message.text, 'boss')
       targets = choice.to.map(id => person(config, id))
     }
+    // CLI가 없어 대장이 말을 대신 전하는 직원(relay). 대표가 부른 말만 대장에게 넘긴다.
+    const relays = targets.filter(one => one.relay)
+    if (relays.length) {
+      handOver(talk, `[${relays.map(one => one.name).join(', ')}에게 전하기] ${message.text}`, 'boss')
+      targets = targets.filter(one => !one.relay && one.kind !== 'captain')
+    }
     // 대장을 부른 말은 켜져 있는 Claude Code가 직접 받는다.
     if (captain && targets.some(one => one.id === captain.id) && captainAlive(project)) {
       handOver(talk, message.text, 'boss')
@@ -133,7 +139,7 @@ async function ask(talk, one, trigger, options) {
 
 function buildTalk({ project, config, place }, one, trigger, { isLast, isFollowUp, isGuarded }) {
   const nameOf = id => (id === 'boss' ? '대표' : id === 'office' ? '알림' : person(config, id)?.name ?? '그만둔 직원')
-  const members = config.employees.filter(other => other.id !== one.id && (place.id === 'main' || !place.isDirect))
+  const members = config.employees.filter(other => other.id !== one.id && !other.relay && (place.id === 'main' || !place.isDirect))
   const history = isGuarded ? [] : readEvents(project).filter(event => event.type === 'message' && event.room === place.id && event.kind !== 'system' && event.id !== trigger.id).slice(-HISTORY)
   return `${[
     `당신은 '${project.name}'의 메신저 '${place.name}'에 있는 ${one.name}입니다. 잘하는 일: ${one.strength}`,
@@ -166,7 +172,7 @@ export function readReply(raw, one, config) {
     order = what.trim().slice(0, 1500)
     return ''
   }).replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_TEXT)
-  const mentions = findMentions(text, config).filter(id => id !== one.id && person(config, id)?.kind !== 'captain')
+  const mentions = findMentions(text, config).filter(id => id !== one.id && person(config, id)?.kind !== 'captain' && !person(config, id)?.relay)
   return { text: text || (order ? '이 일은 대장에게 넘길게요.' : ''), order, mentions }
 }
 
@@ -185,7 +191,7 @@ export function findMentions(text, config) {
 // 누가 답할지 고른다. 고르지 못하면 대장이 답한다.
 async function route(talk, message) {
   const { project, config, place } = talk
-  const members = config.employees.filter(one => place.members.includes(one.id))
+  const members = config.employees.filter(one => place.members.includes(one.id) && !one.relay)
   const lead = members.find(one => one.kind === 'captain') ?? members[0]
   if (members.length === 1) return { isWork: false, to: [lead.id] }
   const recent = readEvents(project).filter(one => one.type === 'message' && one.room === place.id && one.id !== message.id).slice(-6)
