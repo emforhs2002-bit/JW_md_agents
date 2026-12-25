@@ -16,7 +16,7 @@
     {
       "name": "ai-office",
       "source": "./plugins/ai-office",
-      "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 교차 검토까지 시키는 AI 사무실. 구독 로그인 CLI를 직접 호출하고, 일하는 모습을 브라우저와 Claude Code 화면에서 보여 줍니다."
+      "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 교차 검토까지 시키는 AI 사무실. 블로그와 SNS 콘텐츠, 수익화 공부, 개발을 맡길 수 있고 일하는 모습을 브라우저와 Claude Code 화면에서 보여 줍니다."
     }
   ]
 }

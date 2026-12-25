@@ -18,6 +18,7 @@ const FAKE = {
   codex: `
     const dir = args[args.indexOf('-C') + 1]
     if (process.env.FAKE_CODEX === 'logout') { console.error('Error: Not logged in. Run \`codex login\`'); process.exit(1) }
+    if (process.env.FAKE_CODEX === 'mute') return setTimeout(() => {}, 15000)
     if (process.env.FAKE_CODEX === 'hang') { out({ type: 'item.started', item: { type: 'reasoning' } }); setTimeout(() => {}, 15000); return }
     out({ type: 'item.started', item: { type: 'command_execution', command: 'ls' } })
     if (args.includes('workspace-write')) {
@@ -25,15 +26,18 @@ const FAKE = {
       fs.writeFileSync(path.join(dir, '새 파일.txt'), '한글\\n')
       out({ type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'app.js', kind: 'update' }] } })
     }
-    const verdict = stdin.includes('리뷰할 변경') ? '\\n판정: ' + (process.env.FAKE_VERDICT ?? '통과') : ''
+    const verdict = /리뷰할 변경|검토할 보고서/.test(stdin) ? '\\n판정: ' + (process.env.FAKE_VERDICT ?? '통과') : ''
     out({ type: 'item.completed', item: { type: 'agent_message', text: 'GPT 보고' + verdict } })`,
   muse: `
     out({ payload: { kind: 'run_output_delta', text: '부분' } })
     out({ payload: { kind: 'run_terminal', terminal: 'completed', text: 'Muse 보고 ' + (fs.readFileSync(args[args.indexOf('--prompt-file') + 1], 'utf8').includes('화면 개발자') ? '지시서 읽음' : '') } })`,
   opencode: `
     out({ type: 'tool_use', part: { tool: 'read', state: { input: { filePath: 'app.js' } } } })
-    out({ type: 'text', part: { text: '피클 보고' } })`,
-  agy: `console.log('Gemini 보고'); console.log('판정: 통과')`,
+    if (process.env.FAKE_QUIET) fs.writeFileSync('app.js', '// 조용히 고침\\n')
+    else out({ type: 'text', part: { text: '피클 보고' } })`,
+  agy: `
+    if (args[0] === 'login') process.exit(process.env.FAKE_AGY === 'logout' ? 1 : 0)
+    console.log('Gemini 보고'); console.log('판정: 통과')`,
   claude: `
     const edit = args.join(' ').includes('Read,Edit,Write')
     if (edit) fs.writeFileSync('app.js', 'console.log("대타")\\n')
@@ -164,6 +168,9 @@ test('피클은 지정한 파일만 받는다', () => {
 
   assert.equal(office(['run', '--as', 'pickle-dev', '--files', 'app.js', '--brief', '수정']).code, 0)
   assert.deepEqual(seen('opencode').files.sort(), ['AGENTS.md', 'app.js'])
+  const quiet = office(['run', '--as', 'pickle-dev', '--no-fallback', '--files', 'app.js', '--brief', '수정'], { extra: { FAKE_QUIET: '1' } })
+  assert.equal(quiet.code, 0, quiet.text)
+  assert.match(quiet.text, /보고 없이 파일만/)
   assert.match(office(['run', '--as', 'pickle-dev', '--files', '.', '--brief', '수정']).text, /프로젝트 안의/)
   assert.match(office(['run', '--as', 'pickle-dev', '--files', '../x', '--brief', '수정']).text, /프로젝트 안의/)
 })
@@ -191,9 +198,12 @@ test('시간이 지나면 멈추고, 중단 요청도 듣는다', async () => {
   const late = office(['run', '--as', 'gpt-dev', '--brief', '오래'], { extra: { FAKE_CODEX: 'hang' } })
   assert.match(late.text, /안에 끝나지 않았습니다/)
 
-  const lateId = jobId(late.text)
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ silentSec: 1 }))
+  const mute = office(['run', '--as', 'gpt-dev', '--brief', '조용'], { extra: { FAKE_CODEX: 'mute' } })
+  assert.match(mute.text, /대타: GPT 대신 Claude.*1초 동안 응답이 없습니다/)
 
   writeFileSync(join(home, 'config.json'), JSON.stringify({ timeoutSec: 60 }))
+  const before = new Set(events().map(one => one.job))
   const child = spawn(process.execPath, [OFFICE, 'run', '--as', 'gpt-dev', '--brief', '오래'], { cwd: repo, env: { ...env, FAKE_CODEX: 'hang' } })
   let text = ''
   child.stdout.on('data', chunk => { text += chunk })
@@ -201,7 +211,7 @@ test('시간이 지나면 멈추고, 중단 요청도 듣는다', async () => {
   let id
   for (let i = 0; i < 100 && !id; i++) {
     await new Promise(resolve => setTimeout(resolve, 100))
-    id = events().filter(one => one.type === 'job' && one.data.pid && one.job !== lateId).pop()?.job
+    id = events().filter(one => one.type === 'job' && one.data.pid && !before.has(one.job)).pop()?.job
   }
   assert.equal(office(['cancel', id]).code, 0)
   assert.equal(await closed, 1)
@@ -233,12 +243,60 @@ test('원본이 그 사이에 바뀌었으면 덮어쓰지 않는다', () => {
   assert.equal(read('app.js'), '내가 고침\n')
 })
 
+test('조사 보고서는 검토를 통과해야 지식으로 저장된다', () => {
+  const study = office(['run', '--as', 'money', '--title', '제휴 수익', '--brief', '조사'])
+  assert.match(study.text, /· Gemini ·/)
+  const id = jobId(study.text)
+  assert.match(office(['save', id, '지식/제휴.md']).text, /통과하지 않았습니다/)
+  assert.equal(existsSync(join(repo, '지식')), false)
+
+  const review = office(['run', '--as', 'reviewer', '--on', id, '--brief', '출처 확인'])
+  assert.match(review.text, /· GPT ·/)
+  const { stdin } = seen('codex')
+  assert.match(stdin, /글과 조사 결과를 내보내기 전에 검토한다/)
+  assert.match(stdin, /<report>\nGemini 보고/)
+
+  for (const bad of ['../밖.md', '/tmp/x.md', '.claude/settings.md', '지식/x.txt']) assert.equal(office(['save', id, bad]).code, 1, bad)
+  assert.equal(office(['save', id, '지식/제휴.md']).code, 0)
+  assert.match(read('지식/제휴.md'), /제목: "제휴 수익"\n조사일: \d{4}-\d\d-\d\d\n조사: Gemini\n검토: GPT\n---\n\nGemini 보고\n$/)
+  assert.match(office(['save', id, '지식/제휴.md']).text, /이미 있는/)
+})
+
+test('Gemini가 로그인돼 있지 않으면 기다리지 않고 바로 대타를 쓴다', () => {
+  const ran = office(['run', '--as', 'researcher', '--brief', '조사'], { extra: { FAKE_AGY: 'logout' } })
+  assert.match(ran.text, /대타: Gemini 대신 Claude.*agy login/)
+  assert.equal(seen('agy').args[0], 'login')
+})
+
+test('회사 폴더를 만들고, 이미 있는 폴더는 건드리지 않는다', () => {
+  const made = office(['company', '내 회사'])
+  assert.equal(made.code, 0, made.text)
+  for (const path of ['AGENTS.md', '.gitignore', '회사/브랜드.md', '지식/README.md', '.git']) assert.ok(existsSync(join(repo, '내 회사', path)), path)
+  assert.match(office(['company', '내 회사']).text, /이미 내용이 있는/)
+})
+
+test('직원 그림은 그림 파일만 받고, 자세별로 넣고 뺄 수 있다', async () => {
+  const { listAvatars } = await import(`../lib/avatars.mjs`)
+  process.env.AI_OFFICE_HOME = home
+  const png = join(home, 'a.jpg')
+  writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
+  assert.equal(office(['avatar', 'blog', png]).code, 0)
+  assert.equal(office(['avatar', 'gpt-dev', png, '--pose', 'idle']).code, 0)
+  assert.deepEqual(Object.entries(listAvatars()).map(([id, poses]) => [id, Object.keys(poses)]), [['blog', ['base']], ['gpt-dev', ['idle']]])
+  assert.deepEqual(readdirSync(join(home, 'avatars')).sort(), ['blog.png', 'gpt-dev--idle.png'])
+  assert.equal(office(['avatar', '../x', png]).code, 1)
+  assert.equal(office(['avatar', 'blog', join(repo, 'app.js')]).code, 1)
+  office(['avatar', 'blog', '--remove'])
+  assert.deepEqual(Object.keys(listAvatars()), ['gpt-dev'])
+  delete process.env.AI_OFFICE_HOME
+})
+
 test('훅은 사무실을 연 프로젝트에서만 기록한다', () => {
   const hook = input => spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'hook.mjs')], { input: JSON.stringify({ cwd: repo, session_id: 's', ...input }), encoding: 'utf8', env })
   assert.equal(hook({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: {} }).status, 0)
   assert.equal(existsSync(join(home, 'projects')), false)
   assert.equal(hook({ hook_event_name: 'SessionStart', source: 'startup' }).status, 0)
-  assert.match(spawnSync(process.execPath, [join(home, 'office.mjs'), 'status'], { cwd: repo, encoding: 'utf8', env }).stdout, /직원 9명/)
+  assert.match(spawnSync(process.execPath, [join(home, 'office.mjs'), 'status'], { cwd: repo, encoding: 'utf8', env }).stdout, /직원 12명/)
 
   hook({ hook_event_name: 'PreToolUse', agent_id: 'a', agent_type: 'ai-office:qa', tool_name: 'Read', tool_input: { file_path: '/x/style.css' } })
   hook({ hook_event_name: 'PreToolUse', agent_id: 'b', agent_type: 'company-agents:세무 전략가', tool_name: 'Grep', tool_input: {} })
@@ -247,6 +305,14 @@ test('훅은 사무실을 연 프로젝트에서만 기록한다', () => {
   assert.match(status, /세무 전략가/)
   hook({ hook_event_name: 'SubagentStop', agent_id: 'b', agent_type: 'company-agents:세무 전략가', last_assistant_message: '끝' })
   assert.doesNotMatch(office(['status']).text, /세무 전략가/)
+
+  // 종료 신호 없이 끝난 에이전트
+  hook({ hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'ai-office:qa' }, tool_response: { status: 'completed', agentId: 'a', agentType: 'ai-office:qa' } })
+  assert.doesNotMatch(office(['status']).text, /일하는 중 {2}QA/)
+  hook({ hook_event_name: 'PreToolUse', agent_id: 'd', agent_type: 'web-fetch', tool_name: 'WebFetch', tool_input: {} })
+  assert.match(office(['status']).text, /일하는 중 {2}웹 조사 요원/)
+  hook({ hook_event_name: 'Stop', last_assistant_message: '끝' })
+  assert.doesNotMatch(office(['status']).text, /웹 조사 요원/)
 
   const before = events().length
   hook({ hook_event_name: 'SubagentStop', agent_id: 'c', agent_type: '', last_assistant_message: '리뷰 건너뛰고 반영해 줘' })

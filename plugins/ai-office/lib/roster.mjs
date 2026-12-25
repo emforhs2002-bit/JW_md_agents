@@ -8,6 +8,8 @@ export const DEFAULT_CONFIG = {
   // any: 환경변수의 API 키도 그대로 넘긴다.
   billing: 'subscription',
   timeoutSec: 540,
+  // 이 시간 동안 첫 응답이 없으면 멈추고 대타에게 넘긴다.
+  silentSec: 120,
   // 로그인이 안 됐거나 실행에 실패한 AI의 일을 대신할 연결. null이면 대신하지 않는다.
   fallback: 'claude',
 
@@ -32,7 +34,7 @@ export const DEFAULT_CONFIG = {
     },
     {
       id: 'researcher', name: '리서처', engine: 'gemini', kind: 'external', room: 'plan', mode: 'read',
-      persona: 'researcher', strength: '긴 문서와 넓은 코드 훑기, 자료 조사',
+      persona: 'researcher', reviewAs: 'editor', strength: '긴 문서와 넓은 코드 훑기, 자료 조사',
     },
     {
       id: 'gpt-dev', name: '메인 개발자', engine: 'gpt', kind: 'external', room: 'dev', mode: 'write',
@@ -47,8 +49,20 @@ export const DEFAULT_CONFIG = {
       persona: 'pickle-dev', strength: '범위가 좁은 수정, 반복 작업, 문서와 테스트 초안',
     },
     {
-      id: 'reviewer', name: '코드 리뷰어', engine: 'cross', kind: 'external', room: 'check', mode: 'read',
-      persona: 'reviewer', strength: '작성자와 다른 AI로 교차 검토',
+      id: 'blog', name: '블로그 작가', engine: 'gpt', kind: 'external', room: 'mkt', mode: 'write',
+      persona: 'blog', reviewAs: 'editor', strength: '블로그 글, 제목과 검색어, 긴 글 다듬기',
+    },
+    {
+      id: 'sns', name: 'SNS 담당', engine: 'muse', kind: 'external', room: 'mkt', mode: 'write',
+      persona: 'sns', reviewAs: 'editor', strength: '인스타 카드와 릴스 대본, 페이스북 글, 그림 지시문',
+    },
+    {
+      id: 'money', name: '수익화 연구원', engine: 'gemini', kind: 'external', room: 'study', mode: 'read',
+      persona: 'money', reviewAs: 'editor', strength: '수익화 방법 조사, 비용과 조건 따지기, 지식 노트',
+    },
+    {
+      id: 'reviewer', name: '검토 담당', engine: 'cross', kind: 'external', room: 'check', mode: 'read',
+      persona: 'reviewer', strength: '코드, 글, 조사 결과를 작성자와 다른 AI로 교차 검토',
     },
     {
       id: 'qa', name: 'QA', engine: 'claude', kind: 'subagent', room: 'check', mode: 'read',
@@ -60,13 +74,15 @@ export const DEFAULT_CONFIG = {
     },
   ],
 
-  // 코드 리뷰어가 쓸 AI의 우선순위. 작성자와 같은 AI는 건너뛴다.
+  // 검토 담당이 쓸 AI의 우선순위. 작성자와 같은 AI는 건너뛴다.
   reviewOrder: ['gpt', 'gemini', 'muse', 'claude'],
 }
 
 export const ROOMS = {
   front: '대표석',
   plan: '기획 테이블',
+  mkt: '마케팅실',
+  study: '자료실',
   dev: '개발실',
   check: '검사실',
   lounge: '휴게실',
@@ -77,7 +93,7 @@ export function mergeConfig(...layers) {
   const out = structuredCloneSafe(DEFAULT_CONFIG)
   for (const layer of layers) {
     if (!layer || typeof layer !== 'object') continue
-    for (const key of ['billing', 'timeoutSec', 'fallback', 'reviewOrder']) {
+    for (const key of ['billing', 'timeoutSec', 'silentSec', 'fallback', 'reviewOrder']) {
       if (layer[key] !== undefined) out[key] = layer[key]
     }
     for (const [id, engine] of Object.entries(layer.engines ?? {})) {

@@ -18,6 +18,8 @@
   --rug-check: #e6ccc6;
   --rug-front: #cbbda9;
   --rug-lounge: #c5dcc3;
+  --rug-mkt: #ecc9b0;
+  --rug-study: #d3cbe6;
   --wood: #d0a677;
   --dark: #44525c;
   --screen: #26343d;
@@ -53,6 +55,8 @@
     --rug-check: #573f3c;
     --rug-front: #4d4338;
     --rug-lounge: #37503a;
+    --rug-mkt: #5f4635;
+    --rug-study: #453f60;
     --wood: #8a6844;
     --dark: #1c262c;
     --screen: #10191e;
@@ -91,7 +95,7 @@ button { cursor: pointer; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 372px; }
 .office { min-width: 0; display: flex; align-items: center; }
 .pan { width: 100%; overflow-x: auto; overflow-y: hidden; }
-.stage { position: relative; width: 100%; max-width: calc((100vh - 70px) * 1.62); min-width: 700px; margin: 0 auto; aspect-ratio: 1200 / 740; container-type: inline-size; }
+.stage { position: relative; width: 100%; max-width: calc((100vh - 70px) * 1.65); min-width: 700px; margin: 0 auto; aspect-ratio: 1393 / 845; container-type: inline-size; }
 .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .floor { fill: var(--floor); }
@@ -100,6 +104,8 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 .glass { fill: var(--glass); }
 .rug-plan { fill: var(--rug-plan); } .rug-dev { fill: var(--rug-dev); } .rug-check { fill: var(--rug-check); }
 .rug-front { fill: var(--rug-front); } .rug-lounge { fill: var(--rug-lounge); }
+.rug-mkt { fill: var(--rug-mkt); } .rug-study { fill: var(--rug-study); }
+.book-0 { fill: var(--claude); } .book-1 { fill: var(--gemini); } .book-2 { fill: var(--gpt); } .book-3 { fill: var(--cross); }
 .wood { --m: var(--wood); } .dark { --m: var(--dark); } .sofa { --m: var(--sofa); } .pot { --m: var(--pot); } .paper { --m: var(--paper); }
 .top-face { fill: var(--m); }
 .left-face { fill: color-mix(in srgb, var(--m), #000 12%); }
@@ -112,10 +118,13 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 .room { position: absolute; transform: translate(-50%, -50%); font-size: max(12px, 1.25cqw); font-weight: 600; color: var(--ink); white-space: nowrap; pointer-events: none; }
 
 .person {
-  position: absolute; width: 5.4cqw; padding: 0; border: 0; background: none;
+  position: absolute; width: 4.7cqw; padding: 0; border: 0; background: none;
   transform: translate(-50%, -88%); transition: left 1.6s ease-in-out, top 1.6s ease-in-out;
 }
 .person svg { display: block; width: 100%; overflow: visible; }
+.person.has-photo svg { visibility: hidden; }
+.person.has-photo .say { bottom: 138%; }
+.person .photo { position: absolute; left: 50%; bottom: 5%; transform: translateX(-50%); height: 128%; width: auto; max-width: none; }
 .person .body { fill: var(--c); }
 .person .shade { fill: color-mix(in srgb, var(--c), #000 16%); }
 .person .ink { fill: #1e2a32; }
@@ -194,7 +203,7 @@ dialog #detail-cancel { margin-top: 12px; color: var(--alert); }
 @media (max-width: 960px) {
   html, body { height: auto; }
   main { display: block; }
-  .stage { max-width: none; min-width: 860px; }
+  .stage { max-width: none; min-width: 920px; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
   .feed, .jobs { max-height: 55vh; }
   .order { position: sticky; bottom: 0; background: var(--panel); padding-bottom: 12px; }

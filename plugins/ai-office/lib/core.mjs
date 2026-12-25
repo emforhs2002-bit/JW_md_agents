@@ -98,6 +98,13 @@ export function reduce(events, config, now = Date.now()) {
       if (event.data?.engine && one.engine === 'cross') one.engineLabel = engineLabel(config, event.data.engine)
       if (status === 'idle' && one.engine === 'cross') one.engineLabel = engineLabel(config, 'cross')
       if (one.isGuest && status === 'idle') people.delete(event.from)
+      // 대장이 일을 마치면 Claude 직원도 자리를 비운다. 뒤에서 계속 일하는 직원은 다음 행동 때 다시 나타난다.
+      if (one.kind === 'captain' && status === 'idle') {
+        for (const [id, other] of people) {
+          if (other.isGuest) people.delete(id)
+          else if (other.kind === 'subagent') Object.assign(other, { status: 'idle', activity: '', job: null })
+        }
+      }
     } else if (event.type === 'job') {
       jobs.set(event.job, { ...jobs.get(event.job), id: event.job, by: event.from, at: event.at, ...event.data })
     }

@@ -1,8 +1,10 @@
 # AI 오피스
 
-Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고, 서로 검토하게 한 뒤 원본에 반영합니다. 직원들이 일하는 모습을 브라우저와 Claude Code 화면에서 볼 수 있습니다.
+Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고, 서로 검토하게 한 뒤 결과를 반영합니다. 블로그, 인스타그램, 페이스북 콘텐츠를 만들고, 수익화 방법을 공부해 회사 지식으로 쌓고, 개발도 합니다. 직원들이 일하는 모습을 브라우저와 Claude Code 화면에서 볼 수 있습니다.
 
-![브라우저 사무실. 개발실과 검사실에서 직원들이 일하고 오른쪽에 대화와 지시창이 있다](docs/office.png)
+![브라우저 사무실. 마케팅실과 자료실에서 직원들이 일하고 오른쪽에 대화와 지시창이 있다](docs/office.png)
+
+예시 데이터를 넣은 화면입니다.
 
 ## 준비
 
@@ -13,10 +15,14 @@ Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 �
 |---|---|---|
 | GPT | `npm install -g @openai/codex` | `codex login` (ChatGPT 계정) |
 | Muse | `curl -fsSL https://dev.meta.ai/install.sh \| bash` | `muse login` |
-| 피클 | `npm install -g opencode-ai` | `opencode auth login` |
-| Gemini | [Antigravity CLI](https://antigravity.google/docs/cli/) | `agy`를 한 번 실행 |
+| 피클 | `npm install -g opencode-ai` | 필요 없음 (무료 모델 Big Pickle) |
+| Gemini | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `agy login` |
+
+Windows 설치 명령은 [Muse](https://dev.meta.ai/docs/muse-code)와 [Antigravity](https://antigravity.google/docs/cli/) 안내에 있습니다.
 
 ## 설치
+
+처음이면 [PC에 설치하기](docs/PC-SETUP.md)의 한 문장을 Claude Code에 붙여 넣는 방법이 가장 쉽습니다. 직접 하려면 아래를 따르세요.
 
 터미널에서 Claude Code를 켜고 입력합니다.
 
@@ -30,6 +36,29 @@ Claude Code를 새로 켠 뒤, 일할 프로젝트 폴더에서 한 번만 설�
 ```
 /ai-office:setup
 ```
+
+## 마케팅 회사 만들기
+
+```bash
+node ~/.ai-office/office.mjs company 내회사
+```
+
+만들어진 폴더에서 Claude Code를 켜고 "회사 정보 빈칸을 물어보면서 채워 줘"라고 하면 준비가 끝납니다. 그다음에는 이렇게 시킵니다.
+
+- "하루 1시간, 한 달 5만원으로 할 수 있는 AI 수익화 방법 공부해서 정리해 줘"
+- "공부한 것 중에 하나 골라서 블로그 글 써 줘"
+- "그 글로 인스타 카드랑 페이스북 글 만들어 줘"
+
+| 폴더 | 내용 |
+|---|---|
+| `회사` | 계정, 독자, 말투, 목표 |
+| `지식` | 공부하고 검토를 마친 노트. 직원들이 다음 일을 할 때 읽음 |
+| `콘텐츠` | 블로그, 인스타, 페이스북 완성본 |
+| `성과` | 대표가 알려 준 숫자 |
+
+게시는 대표가 직접 합니다. 직원들은 계정에 접속하지 않습니다.
+
+직원 모습은 ChatGPT나 Gemini로 만든 그림으로 바꿀 수 있습니다. [캐릭터 만들기](docs/CHARACTERS.md)를 보세요.
 
 ## 쓰기
 

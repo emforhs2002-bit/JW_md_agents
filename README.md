@@ -20,7 +20,7 @@
 
 ## AI 오피스
 
-Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주는 사무실 플러그인입니다. 281개 전문가 팩과 따로 설치합니다.
+Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주는 사무실 플러그인입니다. 블로그와 SNS 콘텐츠, 수익화 공부, 개발을 맡길 수 있습니다. 281개 전문가 팩과 따로 설치합니다.
 
 ```
 /plugin install ai-office@jw-md-agents

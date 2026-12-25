@@ -6,6 +6,7 @@
 //   build     실행 인자. { dir, mode, model, promptFile, prompt } → { args, stdin?, env? }
 //   read      출력 한 줄 → { activity?, text?, final?, error? }  (null이면 일반 글로 모은다)
 //   check     doctor가 로그인 상태를 볼 때 쓰는 명령
+//   checkFirst  로그인이 안 됐을 때 바로 끝나지 않고 기다리는 CLI면 true. 맡기기 전에 check를 먼저 돌린다
 import { existsSync } from 'node:fs'
 import { delimiter, extname, join } from 'node:path'
 import { clip, describeTool, fileName } from './core.mjs'
@@ -49,9 +50,10 @@ export const ENGINES = {
     install: 'curl -fsSL https://dev.meta.ai/install.sh | bash   (Windows PowerShell: irm https://dev.meta.ai/install.ps1 | iex)',
     login: 'muse login',
     check: ['usage'],
-    build: ({ dir, model, promptFile }) => ({
+    build: ({ dir, mode, model, promptFile }) => ({
       args: [
-        'exec', '--json', '--disable-request-user-input', '--approval-mode', 'never',
+        'exec', '--json', '--disable-request-user-input', '--approval-mode', 'never', '--no-foreign-personal-context',
+        ...(mode === 'write' ? [] : ['--disable-write']),
         '--workspace', dir, ...(model ? ['--model', model] : []), '--prompt-file', promptFile,
       ],
     }),
@@ -100,8 +102,9 @@ export const ENGINES = {
     // 개인 Google 계정은 Antigravity CLI(agy)로 로그인한다.
     bin: 'agy',
     install: 'https://antigravity.google/docs/cli/ 의 설치 안내',
-    login: 'agy 를 한 번 실행해 브라우저에서 로그인',
-    check: ['models'],
+    login: 'agy login',
+    check: ['login', '--status'],
+    checkFirst: true,
     build: ({ dir, model, prompt, promptFile }) => ({
       args: [
         ...(model ? ['--model', model] : []),

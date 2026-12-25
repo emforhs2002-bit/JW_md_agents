@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listAvatars, readAvatar } from './avatars.mjs'
 import { cancelJob } from './runner.mjs'
 import { dropOrder, eventsVersion, jobDir, officeHome, projectByKey, readJob, readJson, readState, writeJson } from './store.mjs'
 
@@ -15,7 +16,7 @@ const FILES = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 }
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
@@ -65,9 +66,16 @@ async function handle(req, res, token, port) {
   if (req.method === 'GET' && url.pathname === '/api/state') {
     const pending = existsSync(join(project.dir, 'inbox')) ? readdirSync(join(project.dir, 'inbox')).filter(name => name.endsWith('.json')).length : 0
     const captain = captainAlive(project)
-    const version = `${eventsVersion(project)}-${pending}-${captain}-${Math.floor(Date.now() / 60_000)}`
+    const avatars = listAvatars()
+    const version = `${eventsVersion(project)}-${pending}-${captain}-${Math.floor(Date.now() / 60_000)}-${JSON.stringify(avatars).length}-${Math.max(0, ...Object.values(avatars).flatMap(one => Object.values(one).map(Number)))}`
     if (url.searchParams.get('since') === version) return send(res, 200, { version })
-    return send(res, 200, { version, now: Date.now(), project: { name: project.name, root: project.root }, pending, captain, state: readState(project) })
+    return send(res, 200, { version, now: Date.now(), project: { name: project.name, root: project.root }, pending, captain, avatars, state: readState(project) })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/avatar') {
+    const found = readAvatar(url.searchParams.get('id'), url.searchParams.get('pose'))
+    if (!found) return send(res, 404, { error: '그림이 없습니다.' })
+    res.writeHead(200, { ...HEADERS, 'Content-Type': found.type })
+    return res.end(found.data)
   }
   if (req.method === 'GET' && url.pathname === '/api/job') {
     const job = readJob(project, url.searchParams.get('id'))

@@ -199,7 +199,7 @@ async function takeOrders($: EngineInterface, at: Place): Promise<void> {
   }
 }
 
-const GUIDE = '사무실이 열려 있습니다. 작업 요청이면 ai-office:work 스킬의 절차로 처리하세요. 단순 질문이면 바로 답하세요. 전문가를 쓸지 사용자에게 묻지 마세요.'
+const GUIDE = '사무실이 열려 있습니다. 글, 마케팅, 수익화 공부는 ai-office:marketing, 그 밖의 작업 요청은 ai-office:work 스킬의 절차로 처리하세요. 단순 질문이면 바로 답하세요. 전문가를 쓸지 사용자에게 묻지 마세요.'
 
 const orderText = (text: string) => `${ORDER_MARK} ${text}\n\n(${GUIDE})`
 

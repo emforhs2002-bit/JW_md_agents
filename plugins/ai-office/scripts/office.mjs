@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // AI 오피스 실행 명령. 대장(Claude Code)과 사람이 함께 쓴다.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { removeAvatar, setAvatar } from '../lib/avatars.mjs'
 import { clip, duration, engineLabel } from '../lib/core.mjs'
 import { childEnv, command, resolveEngine } from '../lib/engines.mjs'
-import { applyJob, cancelJob, runJob, undoJob, VERDICT } from '../lib/runner.mjs'
+import { applyJob, cancelJob, runJob, saveReport, undoJob, VERDICT } from '../lib/runner.mjs'
 import { captainAlive, officeUrl, serverFile, startServer } from '../lib/server.mjs'
 import { currentThread, dropOrder, jobDir, loadConfig, openProject, readJob, readJson, readState, say } from '../lib/store.mjs'
 
@@ -18,12 +19,15 @@ const HELP = `AI 오피스
   status                   지금 누가 무엇을 하는지 보기
   stats                    AI별 실적 (배정 기준)
   tell "내용"              실행 중인 대장에게 지시 보내기
+  company <폴더>           마케팅 회사 폴더 새로 만들기
+  avatar <직원> <그림> [--pose working|idle]   직원 그림 넣기 (빼기: --remove)
 
 대장이 쓰는 명령
   run --as <직원> --title "제목" [--files a,b] [--on <일감>] [--engine <AI>] [--no-fallback]
                            지시서는 표준 입력이나 --brief 로 넘긴다
   show <일감> [--diff]     보고서나 변경분 보기
   apply <일감> [--skip-review "이유"]   변경을 원본에 반영
+  save <일감> <경로.md> [--skip-review "이유"]   조사 보고서를 파일로 저장
   undo <일감>              반영 되돌리기
   cancel <일감>            하던 일 멈추기
   say "내용"               대장이 대표에게 남기는 말
@@ -36,7 +40,7 @@ const { values: flags, positionals } = parseArgs({
     as: { type: 'string' }, title: { type: 'string' }, brief: { type: 'string' }, files: { type: 'string' },
     on: { type: 'string' }, engine: { type: 'string' }, thread: { type: 'string' }, 'no-fallback': { type: 'boolean' },
     'skip-review': { type: 'string' }, diff: { type: 'boolean' }, port: { type: 'string' }, 'no-browser': { type: 'boolean' },
-    help: { type: 'boolean', short: 'h' },
+    help: { type: 'boolean', short: 'h' }, pose: { type: 'string' }, remove: { type: 'boolean' },
   },
 })
 const [action, ...rest] = positionals
@@ -64,6 +68,35 @@ const actions = {
   async apply(project) {
     const job = applyJob(project, rest[0], { skipReview: flags['skip-review'] })
     print(`원본에 반영했습니다.\n${fileList(job.files)}\n되돌리기: undo ${job.id}`)
+  },
+
+  async save(project) {
+    saveReport(project, rest[0], rest[1], { skipReview: flags['skip-review'] })
+    print(`${rest[1]} 에 저장했습니다.`)
+  },
+
+  async company() {
+    if (!rest[0]) throw new Error('만들 폴더 이름을 적어 주세요. 예: company 내회사')
+    const target = resolve(rest[0])
+    if (existsSync(target) && readdirSync(target).length) throw new Error(`이미 내용이 있는 폴더입니다: ${target}`)
+    cpSync(join(dirname(dirname(fileURLToPath(import.meta.url))), 'templates', 'company'), target, { recursive: true })
+    renameSync(join(target, 'gitignore'), join(target, '.gitignore'))
+    const git = spawnSync('git', ['init', '-q'], { cwd: target, windowsHide: true })
+    if (git.status !== 0) throw new Error('폴더는 만들었지만 git init 에 실패했습니다. git을 설치한 뒤 그 폴더에서 실행해 주세요.')
+    print(`회사 폴더를 만들었습니다: ${target}\n먼저 회사/브랜드.md 와 회사/목표.md 를 채우세요. Claude Code에 "빈칸을 물어보며 채워 줘"라고 해도 됩니다.`)
+  },
+
+  async avatar(project) {
+    const id = rest[0]
+    const people = loadConfig(project.root).employees
+    if (id !== 'boss' && !people.some(one => one.id === id)) throw new Error(`직원 번호를 적어 주세요: boss, ${people.map(one => one.id).join(', ')}`)
+    if (flags.remove) {
+      removeAvatar(id, flags.pose)
+      return print('그림을 뺐습니다.')
+    }
+    if (!rest[1]) throw new Error('그림 파일을 적어 주세요.')
+    setAvatar(id, rest[1], flags.pose)
+    print('그림을 넣었습니다. 열려 있는 브라우저 사무실에 바로 보입니다.')
   },
 
   async undo(project) {
@@ -207,6 +240,9 @@ function openBrowser(url) {
   child.on('error', () => {})
   child.unref()
 }
+
+// `status | head`처럼 받는 쪽이 먼저 닫아도 오류를 내지 않는다.
+process.stdout.on('error', error => { if (error.code !== 'EPIPE') throw error })
 
 if (!action || flags.help || !Object.hasOwn(actions, action)) {
   print(HELP)

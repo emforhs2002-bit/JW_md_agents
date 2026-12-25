@@ -23,11 +23,13 @@ function svg(tag, props = {}, ...children) {
 }
 
 // ── 사무실 그리기 ─────────────────────────────────────
-// 바닥은 16×12칸. x는 오른쪽 아래, y는 왼쪽 아래로 뻗는다.
-const T = 41
-const at = (x, y, z = 0) => [518 + (x - y) * T, 132 + (x + y) * T / 2 - z]
-// 화면 좌표로 정하는 편이 쉬운 자리를 칸 좌표로 바꾼다
-const px = (left, top) => [((left - 518) / T + (top - 132) / (T / 2)) / 2, ((top - 132) / (T / 2) - (left - 518) / T) / 2]
+// 바닥은 16×17칸. x는 오른쪽 아래, y는 왼쪽 아래로 뻗는다.
+const W = 16, D = 17, T = 41
+const VIEW = [W * T + D * T + 40, 845]
+const CORNER = D * T + 20
+const at = (x, y, z = 0) => [CORNER + (x - y) * T, 132 + (x + y) * T / 2 - z]
+// 뒷벽 모서리에서 잰 화면 거리로 정하는 편이 쉬운 자리를 칸 좌표로 바꾼다
+const px = (left, top) => [(left / T + (top - 132) / (T / 2)) / 2, ((top - 132) / (T / 2) - left / T) / 2]
 const poly = (points, cls) => svg('polygon', { points: points.map(p => p.map(n => n.toFixed(1)).join()).join(' '), class: cls })
 
 function box(x, y, w, d, h, material, z = 0) {
@@ -53,6 +55,19 @@ function desk(x, y, seat, w = 1.7) {
     box(mx, y + 0.2, 1, 0.16, 30, 'dark', 32), screen)
 }
 
+// 책이 꽂힌 책장. 오른쪽을 보고 선다.
+function shelf(x, y) {
+  const front = x + 0.5
+  const face = (from, to, low, high, cls) => poly([at(front, from, high), at(front, to, high), at(front, to, low), at(front, from, low)], cls)
+  const books = []
+  for (let i = 0; i < 18; i++) {
+    const row = i < 9 ? 0 : 1
+    const left = y + 0.15 + (i % 9) * 0.27
+    books.push(face(left, left + 0.22, 7 + row * 27, 23 + row * 27 + (i * 7 % 4) * 2, `book-${(i * 5 + row) % 4}`))
+  }
+  return [box(x, y, 0.5, 2.7, 60, 'wood'), face(y + 0.1, y + 2.6, 4, 56, 'screen'), ...books]
+}
+
 function windows(side, spots) {
   return spots.map(([from, to]) => side === 'right'
     ? poly([at(from, 0, 104), at(to, 0, 104), at(to, 0, 44), at(from, 0, 44)], 'glass')
@@ -62,22 +77,25 @@ function windows(side, spots) {
 const ROOMS = {
   plan: { title: '기획 테이블', label: [5.7, 4.7], seats: [[4.7, 1.6], [2.6, 4.1], [4.6, 3.3], [1.2, 3.4], [5.4, 2.5]] },
   dev: { title: '개발실', label: [11.2, 5], seats: [[8.35, 2.6], [11.05, 2.6], [13.75, 2.6], [9.7, 4.2], [12.4, 4.2]] },
-  check: { title: '검사실', label: [13.2, 11.3], seats: [[12.0, 8.7], [14.6, 8.7], [13.3, 11.1], [15.2, 10.6]] },
+  check: { title: '검사실', label: [14.9, 11.1], seats: [[12.0, 8.7], [14.6, 8.7], [12.2, 11.1], [14.4, 10.9]] },
   front: { title: '대표석', label: [10.1, 10.9], seats: [[8.6, 8.2], [7.2, 9.0]] },
-  lounge: { title: '휴게실', label: [0.8, 11.2], seats: [px(236, 338), px(354, 336), px(176, 384), px(294, 382), px(412, 384), px(236, 430), px(354, 428), px(294, 476)] },
+  mkt: { title: '마케팅실', label: [7.3, 16.1], seats: [[2.1, 14.5], [5.3, 14.5], [3.8, 16.0], [6.9, 14.9]] },
+  study: { title: '자료실', label: [14.9, 16.1], seats: [[13.6, 14.5], [11.2, 14.4], [12.2, 15.9], [10.4, 15.9]] },
+  lounge: { title: '휴게실', label: [5.3, 11.2], seats: [px(-282, 338), px(-164, 336), px(-342, 384), px(-224, 382), px(-106, 384), px(-282, 430), px(-164, 428), px(-224, 476)] },
 }
 const BOSS_SEAT = [8.6, 11.3]
 
 function buildStage() {
-  const W = 16, D = 12, H = 132
-  const scene = svg('svg', { viewBox: '0 0 1200 740', 'aria-hidden': 'true' },
+  const H = 132
+  const scene = svg('svg', { viewBox: `0 0 ${VIEW.join(' ')}`, 'aria-hidden': 'true' },
     poly([at(0, 0, H), at(0, D, H), at(0, D), at(0, 0)], 'wall-l'),
     poly([at(0, 0, H), at(W, 0, H), at(W, 0), at(0, 0)], 'wall-r'),
-    ...windows('left', [[1, 3.2], [4, 6.2], [7.6, 9.4], [10, 11.6]]),
+    ...windows('left', [[1, 3.2], [4, 6.2], [7.6, 9.4], [10, 11.6], [12.8, 14.4], [15, 16.6]]),
     ...windows('right', [[1, 3], [4, 6], [7.6, 9.6], [10.4, 12.4], [13.2, 15.2]]),
     poly([at(0, 0), at(W, 0), at(W, D), at(0, D)], 'floor'),
     rug(0.4, 0.5, 5.8, 4.6, 'plan'), rug(7, 0.5, 8.6, 4.8, 'dev'), rug(0.4, 6.2, 5.6, 5.4, 'lounge'),
     rug(6.4, 6.6, 4.2, 5, 'front'), rug(11, 6.6, 4.6, 5, 'check'),
+    rug(0.4, 12.4, 7.7, 4.2, 'mkt'), rug(8.7, 12.4, 6.9, 4.2, 'study'),
     // 뒤에서 앞 순서로 놓는다
     plant(0.4, 0.5), plant(6.3, 0.3), plant(15.1, 0.4),
     box(1.7, 1.9, 2.5, 1.5, 28, 'wood'), box(2.1, 2.2, 0.6, 0.45, 1, 'paper', 28), box(3.1, 2.7, 0.6, 0.45, 1, 'paper', 28),
@@ -85,7 +103,8 @@ function buildStage() {
     box(0.6, 6.5, 0.9, 3.0, 17, 'sofa'), box(0.6, 6.5, 0.3, 3.0, 36, 'sofa'), 
     desk(7.7, 6.8, 'front-0'), box(7.5, 9.6, 2.3, 1.0, 30, 'dark'), box(8.0, 9.8, 0.6, 0.45, 1, 'paper', 30),
     desk(11.2, 7.0, 'check-0'), desk(13.8, 7.0, 'check-1'), box(12.5, 9.4, 1.7, 0.9, 27, 'wood'), box(12.9, 9.6, 0.6, 0.45, 1, 'paper', 27),
-    plant(15, 11))
+    desk(1.2, 12.8, 'mkt-0'), desk(4.4, 12.8, 'mkt-1'), plant(7.3, 12.5),
+    ...shelf(8.8, 13.4), desk(12.7, 12.8, 'study-0'))
   $('stage').append(scene)
   for (const room of Object.values(ROOMS)) $('stage').append(place(el('span', { class: 'room' }, room.title), room.label))
   $('stage').append(...[makePerson({ id: 'boss', name: '대표', engine: 'boss' })])
@@ -96,8 +115,8 @@ function buildStage() {
 
 function place(node, [x, y]) {
   const [left, top] = at(x, y)
-  node.style.left = `${left / 12}%`
-  node.style.top = `${top / 7.4}%`
+  node.style.left = `${left / VIEW[0] * 100}%`
+  node.style.top = `${top / VIEW[1] * 100}%`
   node.style.zIndex = String(Math.round(top))
   return node
 }
@@ -132,9 +151,10 @@ function makePerson(one) {
   const small = el('small')
   const tag = el('span', { class: 'tag' }, one.name, ' ', small)
   const say = el('span', { class: 'say', hidden: '' })
+  const photo = el('img', { class: 'photo', alt: '', hidden: '' })
   const isBoss = one.id === 'boss'
-  const node = el(isBoss ? 'div' : 'button', { class: `person c-${one.engine in HATS ? one.engine : 'claude'}`, ...(isBoss ? {} : { type: 'button', onclick: () => pick(one.id) }) }, art, say, tag)
-  people.set(one.id, { node, small, say, name: one.name })
+  const node = el(isBoss ? 'div' : 'button', { class: `person c-${one.engine in HATS ? one.engine : 'claude'}`, ...(isBoss ? {} : { type: 'button', onclick: () => pick(one.id) }) }, art, photo, say, tag)
+  people.set(one.id, { node, small, say, photo, name: one.name })
   if (isBoss) small.textContent = '나'
   return node
 }
@@ -153,7 +173,8 @@ function drawPeople(employees) {
     // 자리는 방마다 명단 순서대로 정해져 있다. 쉬는 자리도 직원마다 다르다.
     const room = ROOMS[one.room] ? one.room : 'dev'
     const index = (taken[room] = (taken[room] ?? -1) + 1)
-    const goesToLounge = isIdle && one.kind !== 'captain'
+    // 휴게실이 다 차면 자기 자리에서 쉰다
+    const goesToLounge = isIdle && one.kind !== 'captain' && rest < ROOMS.lounge.seats.length
     const spot = goesToLounge ? seatOf('lounge', rest) : seatOf(room, index)
     if (one.kind !== 'captain') rest += 1
     place(node, spot)
@@ -161,7 +182,8 @@ function drawPeople(employees) {
     node.classList.toggle('working', one.status === 'working')
     node.classList.toggle('waiting', one.status === 'waiting')
     const label = one.standIn ? `${one.standIn} 대타` : one.engineLabel
-    small.textContent = goesToLounge ? '' : label
+    small.textContent = isIdle && one.kind !== 'captain' ? '' : label
+    showAvatar(one.id, one.status)
     say.hidden = isIdle || !one.activity
     say.textContent = one.activity
     node.title = `${label}. ${one.strength}`
@@ -174,6 +196,36 @@ function drawPeople(employees) {
     people.delete(id)
     if (picked === id) pick('captain')
   }
+}
+
+// 대표가 넣은 그림. 자세별 그림이 없으면 기본 그림을, 그것도 없으면 그려 둔 캐릭터를 쓴다.
+let avatars = {}
+const pictures = new Map()
+
+async function showAvatar(id, status) {
+  const { node, photo } = people.get(id)
+  const mine = avatars[id] ?? {}
+  const pose = status !== 'idle' && mine.working ? 'working' : status === 'idle' && mine.idle ? 'idle' : 'base'
+  const wanted = mine[pose] ? `${id}/${pose}/${mine[pose]}` : ''
+  if (photo.dataset.shown === wanted) return
+  photo.dataset.shown = wanted
+  if (wanted) {
+    if (!pictures.has(wanted)) pictures.set(wanted, loadPicture(id, pose))
+    const url = await pictures.get(wanted)
+    if (photo.dataset.shown !== wanted) return
+    if (url) photo.src = url
+    else pictures.delete(wanted)
+    photo.hidden = !url
+  } else {
+    photo.hidden = true
+  }
+  node.classList.toggle('has-photo', !photo.hidden)
+}
+
+async function loadPicture(id, pose) {
+  const query = new URLSearchParams({ p: PROJECT, id, pose })
+  const res = await fetch(`/api/avatar?${query}`, { headers: { Authorization: `Bearer ${KEY}` } })
+  return res.ok ? URL.createObjectURL(await res.blob()) : null
 }
 
 function seatOf(room, index) {
@@ -276,13 +328,15 @@ async function refresh() {
   setTimeout(refresh, document.hidden ? 4000 : 1000)
 }
 
-function draw({ project, state, captain, pending }) {
+function draw({ project, state, captain, pending, avatars: latest }) {
+  avatars = latest
   document.title = `${project.name} - AI 오피스`
   $('project').textContent = project.name
   $('working').textContent = state.working
   $('total').textContent = `, 직원 ${state.employees.length}명`
   presence(captain ? '대장이 지시를 기다립니다' : `대장이 자리에 없습니다. Claude Code에서 /office 를 입력하세요.${pending ? ` 기다리는 지시 ${pending}개` : ''}`, !captain)
   drawPeople(state.employees)
+  showAvatar('boss', 'working')
   drawFeed(state.messages)
   drawJobs(state.jobs)
 }

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { clip, describeTool } from '../lib/core.mjs'
 import { appendEvent, currentThread, loadConfig, officeHome, openProject, rotateEvents, setStatus } from '../lib/store.mjs'
 
-const BUILT_IN = { 'general-purpose': '지원 요원', claude: '지원 요원', Explore: '탐색 요원', Plan: '설계 요원' }
+const BUILT_IN = { 'general-purpose': '지원 요원', claude: '지원 요원', Explore: '탐색 요원', Plan: '설계 요원', 'web-fetch': '웹 조사 요원' }
 
 const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
 
@@ -42,6 +42,14 @@ async function main(e) {
     case 'PreToolUse':
       setStatus(project, who.id, e.tool_name === 'AskUserQuestion' ? 'waiting' : 'working', describeTool(e.tool_name, e.tool_input), who.extra)
       break
+    case 'PostToolUse': {
+      // 종료 신호 없이 끝나는 에이전트가 있어, 맡긴 쪽이 결과를 받았을 때도 자리를 비운다.
+      const done = e.tool_response
+      if (done?.status !== 'completed' || !done.agentId) break
+      const agent = employeeOf({ agent_id: done.agentId, agent_type: done.agentType ?? e.tool_input?.subagent_type }, project)
+      setStatus(project, agent.id, 'idle', '')
+      break
+    }
     case 'PermissionRequest':
       setStatus(project, who.id, 'waiting', '대표 승인 기다리는 중', who.extra)
       break
