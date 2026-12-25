@@ -97,6 +97,8 @@ beforeEach(() => {
   env = {
     ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, AI_OFFICE_HOME: home, FAKE_LOG: join(home, 'seen'),
     OPENAI_API_KEY: 'sk-should-not-leak', META_API_KEY: 'should-not-leak',
+    // Windows에서 office.mjs가 기본 설치 위치의 진짜 AI CLI를 찾아 부르지 않게 한다.
+    APPDATA: base, LOCALAPPDATA: base, USERPROFILE: base,
   }
   delete env.AI_OFFICE_CHILD
 })

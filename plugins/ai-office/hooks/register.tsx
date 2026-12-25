@@ -261,8 +261,20 @@ async function loadConfig($: EngineInterface, at: Place) {
   return mergeConfig(...layers)
 }
 
-function office($: EngineInterface, at: Place, args: string[]) {
-  return $.process.run(['node', `${$.plugin.root}/scripts/office.mjs`, ...args], { cwd: at.root, timeoutMs: 20_000 })
+async function office($: EngineInterface, at: Place, args: string[]) {
+  try {
+    return await $.process.run([await findNode($), `${$.plugin.root}/scripts/office.mjs`, ...args], { cwd: at.root, timeoutMs: 20_000 })
+  } catch (error) {
+    // 여기서 멈추면 /office 가 아무 답도 하지 못한다. 이유를 돌려준다.
+    return { exitCode: 1, stdout: '', stderr: `Node.js를 실행하지 못했습니다. Claude를 완전히 껐다 켠 뒤 다시 해 보세요. (${clip(String(error), 160)})` }
+  }
+}
+
+// Windows에서는 Claude를 켠 뒤 설치한 Node.js가 PATH에 아직 없다. 기본 설치 위치에 있으면 그것을 쓴다.
+async function findNode($: EngineInterface): Promise<string> {
+  const base = await $.env.get('ProgramFiles')
+  const path = base ? `${normalizePath(base)}/nodejs/node.exe` : ''
+  return path && (await $.fs.exists(path)) ? path : 'node'
 }
 
 async function openBrowser($: EngineInterface, at: Place): Promise<string> {

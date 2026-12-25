@@ -228,7 +228,7 @@ function handOver(talk, text, from, reply) {
   const who = from === 'boss' ? '' : `${person(config, from).name}의 답에 있는 일을 `
   say(project, 'office', null, captainAlive(project)
     ? `${who}대장에게 맡겼습니다.`
-    : `${who}접수함에 넣었습니다. Claude Code에서 /office 를 입력하면 대장이 시작합니다.`, { kind: 'system', room: place.id, thread })
+    : `${who}적어 두었습니다. 대장이 아직 출근하지 않았습니다. 대장 창(회사 폴더의 Claude Code)을 켜면 이어서 합니다. 다시 쓰지 않아도 됩니다.`, { kind: 'system', room: place.id, thread })
 }
 
 function engineFor(config, one) {

@@ -693,7 +693,7 @@ function draw({ project, state: latest, captain, pending, avatars: latestAvatars
   $('project').textContent = project.name
   $('working').textContent = state.working
   $('total').textContent = `, 직원 ${state.employees.length}명`
-  presence(captain ? '대장이 지시를 기다립니다' : `대장이 자리에 없습니다. 만들 일을 맡기려면 Claude Code에서 /office 를 입력하세요.${pending ? ` 기다리는 지시 ${pending}개` : ''}`, !captain)
+  presence(captain ? '대장이 지시를 기다립니다' : `대장이 아직 출근하지 않았습니다. 대장 창(회사 폴더의 Claude Code)을 켜 주세요.${pending ? ` 기다리는 지시 ${pending}개` : ''}`, !captain)
   buildStage(state.departments)
   drawPeople(state.employees)
   showAvatar('boss', 'working')

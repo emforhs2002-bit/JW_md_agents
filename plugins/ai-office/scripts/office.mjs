@@ -2,7 +2,7 @@
 // AI 오피스 실행 명령. 대장(Claude Code)과 사람이 함께 쓴다.
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { removeAvatar, setAvatar } from '../lib/avatars.mjs'
@@ -14,6 +14,13 @@ import { addDepartment, listAdded, listCatalog, removeDepartment } from '../lib/
 import { officeUrl, serverFile, startServer } from '../lib/server.mjs'
 import { captainAlive, currentOrder, dropOrder, jobDir, loadConfig, openProject, readEvents, readJob, readJson, readState, say, setStatus } from '../lib/store.mjs'
 import { checkTone, compareFacts, describeTone } from '../lib/tone.mjs'
+
+// Windows에서는 Claude를 켠 뒤 설치한 AI CLI가 PATH에 아직 없다. 기본 설치 위치를 뒤에 더한다.
+if (process.platform === 'win32') {
+  const { APPDATA, LOCALAPPDATA, USERPROFILE } = process.env
+  const usual = [dirname(process.execPath), APPDATA && join(APPDATA, 'npm'), LOCALAPPDATA && join(LOCALAPPDATA, 'agy', 'bin'), LOCALAPPDATA && join(LOCALAPPDATA, 'Programs', 'muse'), USERPROFILE && join(USERPROFILE, '.local', 'bin')]
+  process.env.PATH = [process.env.PATH, ...usual].filter(Boolean).join(delimiter)
+}
 
 const HELP = `AI 오피스
 
