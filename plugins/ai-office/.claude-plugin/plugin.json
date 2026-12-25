@@ -1,0 +1,10 @@
+{
+  "name": "ai-office",
+  "displayName": "AI 오피스",
+  "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 검토까지 시키는 사무실. 구독으로 로그인한 CLI를 직접 호출하고, 직원들이 일하는 모습을 브라우저와 Claude Code 화면에서 보여 줍니다.",
+  "version": "0.1.0",
+  "author": {
+    "name": "emforhs2002-bit"
+  },
+  "types": "./types/index.d.ts"
+}

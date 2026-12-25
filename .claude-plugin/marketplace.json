@@ -12,6 +12,11 @@
       "name": "company-agents",
       "source": "./plugins/company-agents",
       "description": "기획·개발·마케팅·재무·법무·GIS·데이터 등 281개 도메인 전문가 에이전트와, 첫 질문을 보고 알맞은 전문가를 제안하는 자동 라우팅 규칙."
+    },
+    {
+      "name": "ai-office",
+      "source": "./plugins/ai-office",
+      "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 교차 검토까지 시키는 AI 사무실. 구독 로그인 CLI를 직접 호출하고, 일하는 모습을 브라우저와 Claude Code 화면에서 보여 줍니다."
     }
   ]
 }

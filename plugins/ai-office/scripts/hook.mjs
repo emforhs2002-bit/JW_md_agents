@@ -1,0 +1,85 @@
+// Claude Code 훅: 대장과 Claude 직원이 하는 일을 사무실 기록에 남긴다.
+// 사무실을 연 적 있는 프로젝트에서만 기록하고, 훅이 실패해도 Claude Code의 일은 막지 않는다.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { clip, describeTool } from '../lib/core.mjs'
+import { appendEvent, currentThread, loadConfig, officeHome, openProject, rotateEvents, setStatus } from '../lib/store.mjs'
+
+const BUILT_IN = { 'general-purpose': '지원 요원', claude: '지원 요원', Explore: '탐색 요원', Plan: '설계 요원' }
+
+const input = JSON.parse(readFileSync(0, 'utf8') || '{}')
+
+try {
+  // 대타로 뜬 claude의 활동은 러너가 이미 기록한다.
+  if (!process.env.AI_OFFICE_CHILD) await main(input)
+} catch (error) {
+  process.stderr.write(`ai-office: ${error.message}\n`)
+}
+
+async function main(e) {
+  if (e.hook_event_name === 'SessionStart') installShortcut()
+
+  const project = await openProject(e.cwd ?? process.cwd())
+  if (!project.exists) return
+
+  // 이름 없는 에이전트는 Claude Code가 추천 문구 등을 만들 때 쓰는 내부 작업이다. 직원의 말로 남기지 않는다.
+  if (e.agent_id && !e.agent_type) return
+
+  const who = employeeOf(e, project)
+  switch (e.hook_event_name) {
+    case 'SessionStart':
+      if (e.source === 'startup') rotateEvents(project)
+      appendEvent(project, { type: 'session', from: 'captain', data: { state: 'start', sessionId: e.session_id } })
+      break
+    case 'UserPromptSubmit':
+      // 화면에서 보낸 지시와 시스템 알림은 이미 기록됐거나 대표의 말이 아니다.
+      if (!/^\s*(<|\[AI 오피스 지시창\])/.test(e.prompt ?? '')) {
+        appendEvent(project, { type: 'message', from: 'boss', to: 'captain', kind: 'order', text: clip(e.prompt, 600) })
+      }
+      setStatus(project, 'captain', 'working', /^\s*</.test(e.prompt ?? '') ? '보고 확인 중' : '지시 읽는 중')
+      break
+    case 'PreToolUse':
+      setStatus(project, who.id, e.tool_name === 'AskUserQuestion' ? 'waiting' : 'working', describeTool(e.tool_name, e.tool_input), who.extra)
+      break
+    case 'PermissionRequest':
+      setStatus(project, who.id, 'waiting', '대표 승인 기다리는 중', who.extra)
+      break
+    case 'SubagentStart':
+      setStatus(project, who.id, 'working', '일 시작', who.extra)
+      break
+    case 'SubagentStop':
+      if (!who.isMain) {
+        appendEvent(project, { type: 'message', from: who.id, to: 'captain', kind: 'report', thread: currentThread(project), text: clip(e.last_assistant_message, 200) || '일을 마쳤습니다.', data: who.extra?.data })
+        setStatus(project, who.id, 'idle', '')
+      }
+      break
+    case 'Stop':
+      if (e.last_assistant_message) appendEvent(project, { type: 'message', from: 'captain', to: 'boss', kind: 'report', thread: currentThread(project), text: clip(e.last_assistant_message, 600) })
+      setStatus(project, 'captain', 'idle', '')
+      break
+    case 'SessionEnd':
+      appendEvent(project, { type: 'session', from: 'captain', data: { state: 'end', sessionId: e.session_id } })
+      break
+  }
+}
+
+// ai-office:planner 같은 명단 속 직원이면 그 자리, 그 밖의 에이전트는 초빙 전문가로 앉힌다.
+function employeeOf(e, project) {
+  if (!e.agent_id) return { id: 'captain', isMain: true }
+  const type = String(e.agent_type ?? '')
+  const own = type.startsWith('ai-office:') ? type.slice('ai-office:'.length) : null
+  if (own && loadConfig(project.root).employees.some(one => one.id === own)) return { id: own }
+  const name = BUILT_IN[type] ?? type.split(':').pop()
+  return { id: `guest:${e.agent_id}`, extra: { data: { name: clip(name, 16) } } }
+}
+
+// 플러그인 폴더는 업데이트마다 바뀌므로, 바뀌지 않는 자리에 실행 파일을 하나 둔다.
+function installShortcut() {
+  const target = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), 'office.mjs')).href
+  const text = `// AI 오피스 바로가기 (자동 생성)\nimport ${JSON.stringify(target)}\n`
+  const path = join(officeHome(), 'office.mjs')
+  if (existsSync(path) && readFileSync(path, 'utf8') === text) return
+  mkdirSync(officeHome(), { recursive: true, mode: 0o700 })
+  writeFileSync(path, text)
+}

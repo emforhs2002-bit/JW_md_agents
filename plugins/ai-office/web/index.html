@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 오피스</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-9 4-14 10-14s10 5 10 14c0 5-4 8-10 8S6 25 6 20z' fill='%23D97757'/%3E%3Ccircle cx='12.5' cy='17' r='1.8' fill='%231E2A32'/%3E%3Ccircle cx='19.5' cy='17' r='1.8' fill='%231E2A32'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="project">AI 오피스</h1>
+  <p class="count"><span id="working">0</span>명 일하는 중<span class="of" id="total"></span></p>
+  <p class="presence" id="presence" role="status"></p>
+</header>
+
+<main>
+  <section class="office" aria-label="사무실">
+    <div class="pan" id="pan">
+      <div class="stage" id="stage"></div>
+    </div>
+  </section>
+
+  <aside class="side" aria-label="기록과 지시">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-feed" aria-controls="feed" aria-selected="true">대화</button>
+      <button role="tab" id="tab-jobs" aria-controls="jobs" aria-selected="false" tabindex="-1">일감 <span id="waiting"></span></button>
+    </div>
+    <ol class="feed" id="feed" role="tabpanel" aria-labelledby="tab-feed" tabindex="0"></ol>
+    <ul class="jobs" id="jobs" role="tabpanel" aria-labelledby="tab-jobs" tabindex="0" hidden></ul>
+
+    <form class="order" id="order">
+      <div class="to">
+        <span id="to">대장에게</span>
+        <button type="button" id="to-reset" hidden>대장에게로 바꾸기</button>
+      </div>
+      <label class="sr" for="text">지시 내용</label>
+      <textarea id="text" rows="3" maxlength="8000" placeholder="시킬 일을 적으세요"></textarea>
+      <div class="send">
+        <p id="note" role="status"></p>
+        <button type="submit">보내기</button>
+      </div>
+    </form>
+  </aside>
+</main>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <header>
+    <h2 id="detail-title"></h2>
+    <button type="button" id="detail-close">닫기</button>
+  </header>
+  <p id="detail-meta"></p>
+  <button type="button" id="detail-cancel" hidden>작업 멈추기</button>
+  <div id="detail-body"></div>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

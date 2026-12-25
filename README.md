@@ -18,6 +18,16 @@
 - "예" 하면 해당 전문가가 붙어서 처리
 - 단순 질문/잡담이면 그냥 바로 답 (안 귀찮게)
 
+## AI 오피스
+
+Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주는 사무실 플러그인입니다. 281개 전문가 팩과 따로 설치합니다.
+
+```
+/plugin install ai-office@jw-md-agents
+```
+
+준비와 사용법은 [AI 오피스 안내](plugins/ai-office/README.md)에 있습니다.
+
 ## 업데이트
 
 ```
@@ -32,4 +42,5 @@ plugins/company-agents/
 ├── .claude-plugin/plugin.json    플러그인 정의
 ├── agents/                       전문가 281개
 └── hooks/                        자동 라우팅 규칙 주입
+plugins/ai-office/                AI 오피스
 ```
