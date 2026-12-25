@@ -418,15 +418,27 @@ function drawMessage(one, isMore, messages) {
     el('div', { class: 'row' }, bubble, meta))
 }
 
-// 부른 이름은 굵게, https 주소는 누를 수 있게 한다. 나머지는 글자 그대로 둔다.
+// 부른 이름과 **굵은 글씨**, `코드`, https 주소만 꾸민다. 나머지는 글자 그대로 둔다.
 function richText(text) {
   const names = ['대표', ...state.employees.flatMap(one => [one.name, one.name.replace(/\s/g, '')])].sort((a, b) => b.length - a.length).map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  const parts = String(text).split(new RegExp(`(@(?:${names.join('|')})|https://[^\\s<>"')\\]]+)`, 'g'))
-  return parts.map((part, index) => {
-    if (index % 2 === 0) return part
-    if (part[0] === '@') return el('span', { class: 'at' }, part)
-    return el('a', { href: part, target: '_blank', rel: 'noreferrer noopener' }, part)
-  })
+  const link = (label, href) => el('a', { href, target: '_blank', rel: 'noreferrer noopener' }, label)
+  const pattern = new RegExp([
+    `(?<at>@(?:${names.join('|')}))`,
+    '\\*\\*(?<bold>[^*\\n]+)\\*\\*',
+    '`(?<code>[^`\\n]+)`',
+    '\\[(?<label>[^\\]\\n]+)\\]\\((?<to>https://[^\\s)]+)\\)',
+    '(?<url>https://[^\\s<>"\')\\]]+)',
+  ].join('|'), 'g')
+  const out = []
+  let end = 0
+  for (const hit of String(text).matchAll(pattern)) {
+    out.push(text.slice(end, hit.index))
+    end = hit.index + hit[0].length
+    const { at, bold, code, label, to, url } = hit.groups
+    out.push(at ? el('span', { class: 'at' }, at) : bold ? el('b', {}, bold) : code ? el('code', {}, code) : link(label ?? url, to ?? url))
+  }
+  out.push(text.slice(end))
+  return out
 }
 
 function setReply(one) {

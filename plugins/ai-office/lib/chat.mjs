@@ -42,7 +42,7 @@ export function postChat(project, { text, room = 'main', replyTo = null }) {
 
 async function answer(project, config, place, message, quoted) {
   if (STOP_WORDS.test(message.text)) return stopChat(project, place.id)
-  const talk = { project, config, place, thread: message.id, startedAt: Date.now(), replies: 0, asked: {}, orders: 0 }
+  const talk = { project, config, place, thread: message.id, asked: message.text, startedAt: Date.now(), replies: 0, asks: {}, orders: 0 }
   try {
     const captain = config.employees.find(one => one.kind === 'captain')
     let targets = findMentions(message.text, config).map(id => person(config, id))
@@ -79,18 +79,18 @@ async function turn(talk, one, trigger, { isLast = false, isFollowUp = false } =
   if (!reply) return null
   const canAsk = !isLast && !isStopped(talk)
   const { text, order, mentions } = readReply(reply.text, one, config)
-  const next = canAsk ? mentions.filter(id => (talk.asked[`${one.id}>${id}`] ?? 0) < MAX_SAME_ASK).slice(0, MAX_ASK) : []
+  const next = canAsk ? mentions.filter(id => (talk.asks[`${one.id}>${id}`] ?? 0) < MAX_SAME_ASK).slice(0, MAX_ASK) : []
   const posted = say(project, one.id, trigger.from, text, {
     kind: 'chat', room: place.id, thread: talk.thread, replyTo: trigger.id,
     data: { engine: reply.engine, ...(reply.standIn ? { standIn: reply.standIn } : {}), ...(order ? { order } : {}) },
   })
   if (order && !isLast && talk.orders === 0) {
     talk.orders += 1
-    handOver(talk, order, one.id)
+    handOver(talk, order, one.id, text)
   }
 
   const answers = await Promise.all(next.map(id => {
-    talk.asked[`${one.id}>${id}`] = (talk.asked[`${one.id}>${id}`] ?? 0) + 1
+    talk.asks[`${one.id}>${id}`] = (talk.asks[`${one.id}>${id}`] ?? 0) + 1
     return turn(talk, person(config, id), posted)
   }))
   const got = answers.filter(Boolean)
@@ -216,10 +216,10 @@ async function route(talk, message) {
 }
 
 // 만들 일을 대장(켜져 있는 Claude Code)에게 넘긴다.
-function handOver(talk, text, from) {
+function handOver(talk, text, from, reply) {
   const { project, config, place, thread } = talk
-  dropOrder(project, { text, from, room: place.id, thread, isQuiet: true })
-  const who = from === 'boss' ? '' : `${person(config, from).name}의 제안을 `
+  dropOrder(project, { text, from, room: place.id, thread, isQuiet: true, ...(from === 'boss' ? {} : { asked: talk.asked, reply }) })
+  const who = from === 'boss' ? '' : `${person(config, from).name}의 답에 있는 일을 `
   say(project, 'office', null, captainAlive(project)
     ? `${who}대장에게 맡겼습니다.`
     : `${who}접수함에 넣었습니다. Claude Code에서 /office 를 입력하면 대장이 시작합니다.`, { kind: 'system', room: place.id, thread })

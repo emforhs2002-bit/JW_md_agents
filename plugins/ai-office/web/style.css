@@ -219,6 +219,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 .msg .bubble p { white-space: pre-wrap; }
 .msg .bubble a { color: inherit; }
 .msg .bubble .at { font-weight: 700; }
+.msg .bubble code { font: .92em ui-monospace, Consolas, "D2Coding", monospace; overflow-wrap: anywhere; }
 .msg .quote { font-size: 13px; opacity: .78; border-left: 2px solid currentColor; padding-left: 8px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg .passed { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
 .msg .bubble button { margin-top: 6px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; font-size: 13px; }

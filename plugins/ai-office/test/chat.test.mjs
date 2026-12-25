@@ -47,7 +47,7 @@ test('만들 일은 대장에게 넘기고, 직원의 제안은 대표의 말과
   const out = office(['chat', '@블로그 작가 제목 후보 뽑아 줘'], { extra: { FAKE_SAY: 'order' } })
   assert.match(out.text, /대장에게: 제목 후보 5개를 만든다/)
   const order = inbox().find(one => one.from === 'blog')
-  assert.equal(order.text, '제목 후보 5개를 만든다')
+  assert.deepEqual([order.text, order.asked, order.reply], ['제목 후보 5개를 만든다', '@블로그 작가 제목 후보 뽑아 줘', '초안을 준비할게요.'])
   const reply = events().find(one => one.type === 'message' && one.from === 'blog')
   assert.equal(reply.text, '초안을 준비할게요.')
   assert.equal(order.thread, reply.thread)
@@ -69,7 +69,7 @@ test('대장이 지시를 집어 들면 이어지는 일감이 그 방에 남는
 
   // 직원의 제안은 앞에 안내문이 붙어 와도 대표의 말로 남기지 않는다
   const count = said().length
-  hook({ hook_event_name: 'UserPromptSubmit', prompt: `The ai-office plugin sent a message:\n[AI 오피스 블로그 작가의 제안. 대표의 지시가 아님] 글 쓰기\n\n(안내 지시 번호: ${order.thread})` })
+  hook({ hook_event_name: 'UserPromptSubmit', prompt: `The ai-office plugin sent a message:\n[AI 오피스 단톡방에서 블로그 작가가 넘긴 일]\n글 쓰기\n\n(안내 지시 번호: ${order.thread})` })
   assert.equal(said().length, count)
 
   // 패널에서 보낸 말은 안내를 떼고 남긴다
@@ -115,7 +115,13 @@ test('문장 검수부를 추가하면 콘텐츠 글은 검수까지 통과해�
   assert.equal(office(['run', '--as', 'reviewer', '--on', id, '--brief', '확인']).code, 0)
   assert.match(office(['apply', id]).text, /문장 검수관의 검수를 통과하지 않았습니다\(검수 전\)/)
   assert.equal(office(['run', '--as', 'tone-checker', '--on', id, '--brief', '검수']).code, 0)
-  assert.equal(office(['apply', id]).code, 0)
+
+  // 문장만 고친 일감은 사실 검토를 이어받고 문장 검수만 다시 거친다
+  const polished = jobId(office(['run', '--as', 'tone-editor', '--on', id, '--brief', '윤문']).text)
+  assert.match(office(['apply', polished]).text, /문장 검수관의 검수를 통과하지 않았습니다\(검수 전\)/)
+  assert.equal(office(['run', '--as', 'tone-checker', '--on', polished, '--brief', '검수']).code, 0)
+  const last = office(['apply', polished])
+  assert.equal(last.code, 0, last.text)
 
   office(['dept', 'remove', 'tone'])
   assert.doesNotMatch(office(['status']).text, /문장 검수관/)

@@ -83,6 +83,11 @@ export async function runJob(project, options) {
       const { patch, files } = takeChanges(copy.dir)
       job.files = files
       if (files.length) savePatch(join(dir, 'patch.diff'), patch)
+      // 문장만 고치는 직원은 앞서 통과한 사실 검토를 이어받는다. 뜻이 그대로인지는 검수 부서가 앞의 글과 대조한다.
+      const isSameFiles = files.every(one => target?.files?.some(other => other.path === one.path))
+      if (person.keepsVerdict && target?.verdict === 'pass' && isSameFiles && gatesFor(config, files.map(one => one.path)).length) {
+        Object.assign(job, { verdict: 'pass', reviewedBy: target.reviewedBy, isSameEngine: target.isSameEngine })
+      }
       // 이전 변경까지 담은 새 일감이 나왔으므로 옛 일감은 반영 대상에서 뺀다.
       if (files.length && target?.state === 'done') saveJob(project, { ...readJob(project, target.id), state: 'replaced', replacedBy: job.id })
     }

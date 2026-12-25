@@ -167,10 +167,10 @@ export function rotateEvents(project) {
 }
 
 // 지시를 대장의 접수함에 넣는다. 실행 중인 Claude Code가 가져간다.
-// from이 boss가 아니면 직원의 제안이다. 대장에게도 대표의 말이 아니라고 알린다.
-export function dropOrder(project, { text, to = 'captain', from = 'boss', room = 'main', thread, isQuiet = false }) {
+// from이 boss가 아니면 직원의 제안이다. 대표가 한 말(asked)과 직원의 답(reply)을 함께 넘겨 대장이 판단하게 한다.
+export function dropOrder(project, { text, to = 'captain', from = 'boss', room = 'main', thread, asked, reply, isQuiet = false }) {
   const id = newId('o')
-  const order = { id, at: Date.now(), room, from, to, text, thread: thread ?? id }
+  const order = { id, at: Date.now(), room, from, to, text, thread: thread ?? id, ...(asked ? { asked, reply } : {}) }
   if (!isQuiet) say(project, from, to, text, { kind: 'order', thread: order.thread, room })
   writeJson(join(project.dir, 'inbox', `${order.id}.json`), order)
   return order

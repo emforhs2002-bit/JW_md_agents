@@ -19,6 +19,7 @@
       "name": "윤문 담당",
       "engine": "claude",
       "mode": "write",
+      "keepsVerdict": true,
       "guide": "tone-editor.md",
       "refs": ["im-not-ai/quick-rules.md"],
       "strength": "검수에서 걸린 문장만 뜻을 지키며 고치기"
