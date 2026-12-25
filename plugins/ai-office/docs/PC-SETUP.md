@@ -29,8 +29,10 @@
    ```
    `blog`는 GPT, `sns`는 Muse, `money`는 Gemini, `pickle-dev`는 피클입니다. `blog`, `sns`, `pickle-dev`는 '바뀐 파일'이 나와야 정상입니다.
 7. 실패하면 출력에서 원인을 찾습니다. 실행 인자나 출력 형식이 달라진 것이면 `plugins/ai-office/lib/engines.mjs`를 고치고 `node --test test/office.test.mjs`로 확인합니다. 고친 내용은 사용자에게 알리고, 올릴지 묻습니다.
-8. 회사 폴더를 만듭니다. `node <받은 폴더>/plugins/ai-office/scripts/office.mjs company <홈 폴더>/내회사`
-9. 회사 폴더의 `.claude/settings.local.json`에 아래 허용 규칙을 넣습니다.
-   `Bash(node ~/.ai-office/office.mjs *)`, `Skill(ai-office:work)`, `Skill(ai-office:marketing)`
-10. AI별 연결 결과를 표로 알리고, 다음 순서를 안내합니다.
-    회사 폴더에서 `claude --permission-mode auto`로 켜기 → `/office 화면` → "회사 정보 빈칸을 물어보면서 채워 줘"
+8. Claude가 직접 글을 다듬을 때 쓸 공개 스킬을 설치합니다. 한국어 번역투와 AI 티를 고치는 스킬이고 MIT 라이선스입니다. 다른 AI 직원에게 줄 요약본은 이미 들어 있습니다.
+   `claude plugin marketplace add epoko77-ai/im-not-ai` → `claude plugin install humanize-korean@im-not-ai`
+9. 회사 폴더를 만듭니다. 문장 검수부도 함께 추가됩니다. `node <받은 폴더>/plugins/ai-office/scripts/office.mjs company <홈 폴더>/내회사`
+10. 회사 폴더의 `.claude/settings.local.json`에 아래 허용 규칙을 넣습니다.
+   `Bash(node ~/.ai-office/office.mjs *)`, `Skill(ai-office:work)`, `Skill(ai-office:marketing)`, `Skill(ai-office:department)`
+11. AI별 연결 결과를 표로 알리고, 다음 순서를 안내합니다.
+    회사 폴더에서 `claude --permission-mode auto`로 켜기 → `/office 화면` → 단톡방에 "회사 정보 빈칸을 물어보면서 채워 줘"

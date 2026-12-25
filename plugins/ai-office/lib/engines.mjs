@@ -144,7 +144,7 @@ export const ENGINES = {
       args: [
         '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
         '--restricted', '--strict-mcp-config', '--disable-slash-commands',
-        '--tools', mode === 'write' ? 'Read,Edit,Write,Grep,Glob,WebSearch' : 'Read,Grep,Glob,WebSearch',
+        '--tools', { write: 'Read,Edit,Write,Grep,Glob,WebSearch', none: '' }[mode] ?? 'Read,Grep,Glob,WebSearch',
         '--permission-mode', mode === 'write' ? 'acceptEdits' : 'dontAsk',
         '--allowedTools', 'Read,Grep,Glob,WebSearch',
         ...(model ? ['--model', model] : []),

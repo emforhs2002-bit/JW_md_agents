@@ -3,9 +3,9 @@
 // - .gitignore에 걸린 파일과 비밀값으로 보이는 파일은 빼고 복사한다.
 // - 커밋 기록은 넘기지 않는다. (예전 커밋에 남은 비밀값이 새지 않게)
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const SECRET = [
   /(^|\/)\.env($|\.(?!example$|sample$|template$))/i,
@@ -87,6 +87,21 @@ export function takeChanges(dir) {
       return { path, added: Number(added) || 0, removed: Number(removed) || 0 }
     })
   return { patch, files }
+}
+
+// 직원에게 줄 참고 지침을 복사본 안에 놓는다. 변경분에는 들어가지 않는다.
+export const REF_DIR = '.office-ref'
+export function placeRefs(dir, files) {
+  if (!files.length) return
+  mkdirSync(join(dir, REF_DIR), { recursive: true })
+  for (const path of files) copyFileSync(path, join(dir, REF_DIR, basename(path)))
+  appendFileSync(join(dir, '.git', 'info', 'exclude'), `\n/${REF_DIR}/\n`)
+}
+
+// 맡긴 시점의 파일 내용. 새로 생긴 파일이면 빈 글.
+export function readBefore(dir, path) {
+  const out = git(dir, ['show', `HEAD:${path}`], { ok: true })
+  return out.status === 0 ? out.stdout.toString() : ''
 }
 
 export function applyPatch(root, patchFile, { reverse = false } = {}) {

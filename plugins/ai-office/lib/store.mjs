@@ -8,14 +8,16 @@
 //       events.jsonl        메시지와 상태 기록
 //       inbox/*.json        화면에서 보낸 지시 (대장이 가져가면 사라짐)
 //       jobs/<일감>/        지시서, 보고, 변경분
+//       usage.json          오늘 AI를 부른 횟수
+//     departments/<부서>/   추가한 부서 (department.json 과 직원 지침)
 import { randomBytes } from 'node:crypto'
 import {
-  appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync,
+  appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { EVENT_VERSION, findRoot, isProjectKey, normalizePath, parseEvents, projectKey, reduce } from './core.mjs'
-import { mergeConfig } from './roster.mjs'
+import { chatRooms, departmentLayer, mergeConfig } from './roster.mjs'
 
 const ROTATE_BYTES = 512 * 1024
 const ROTATE_KEEP = 600
@@ -68,7 +70,17 @@ function projectAt(key, root) {
 }
 
 export function loadConfig(root) {
-  return mergeConfig(readJson(join(officeHome(), 'config.json')), root ? readJson(join(root, '.ai-office.json')) : null)
+  return mergeConfig(...departmentFolders().map(folder => departmentLayer(readJson(join(folder, 'department.json')), folder)),
+    readJson(join(officeHome(), 'config.json')), root ? readJson(join(root, '.ai-office.json')) : null)
+}
+
+export const departmentsHome = () => join(officeHome(), 'departments')
+
+export const departmentsVersion = () => departmentFolders().map(folder => folder.split(/[\\/]/).pop()).join()
+
+function departmentFolders() {
+  if (!existsSync(departmentsHome())) return []
+  return readdirSync(departmentsHome()).filter(name => !name.startsWith('.')).sort().map(name => join(departmentsHome(), name)).filter(folder => existsSync(join(folder, 'department.json')))
 }
 
 const eventsPath = project => join(project.dir, 'events.jsonl')
@@ -97,14 +109,40 @@ export function readEvents(project) {
   }
 }
 
-// 지금 처리 중인 대표의 지시. 뒤따르는 배정과 보고를 이 지시로 묶는다.
-export function currentThread(project) {
-  const last = readEvents(project).findLast(one => one.type === 'message' && one.kind === 'order' && one.from === 'boss')
-  return last ? last.thread ?? last.id : null
+// 대장이 지금 처리 중인 지시. 뒤따르는 배정과 보고를 이 지시와 그 방으로 묶는다.
+// 대장이 지시를 집어 들면 훅이 order 기록을 남긴다. 없으면 가장 최근 지시로 본다.
+export function currentOrder(project) {
+  const events = readEvents(project)
+  const last = events.findLast(one => one.type === 'order') ?? events.findLast(one => one.type === 'message' && one.kind === 'order')
+  return last ? { thread: last.thread ?? last.id, room: last.room ?? 'main' } : null
+}
+
+export function roomOfThread(project, thread) {
+  return thread ? readEvents(project).find(one => one.thread === thread || one.id === thread)?.room ?? null : null
 }
 
 export function readState(project) {
-  return reduce(readEvents(project), loadConfig(project.root))
+  const config = loadConfig(project.root)
+  return { ...reduce(readEvents(project), config), departments: config.departments, rooms: chatRooms(config), usage: readUsage(project), dailyLimit: config.chat.dailyLimit }
+}
+
+const today = () => new Date().toLocaleDateString('sv-SE')
+const usagePath = project => join(project.dir, 'usage.json')
+
+export function readUsage(project) {
+  const saved = readJson(usagePath(project))
+  return saved?.date === today() ? saved.counts : {}
+}
+
+export function countCall(project, engine) {
+  const counts = readUsage(project)
+  writeJson(usagePath(project), { date: today(), counts: { ...counts, [engine]: (counts[engine] ?? 0) + 1 } })
+}
+
+// 패널이 5초마다 남기는 출근 표시로, 지시를 받을 Claude Code가 켜져 있는지 본다.
+export function captainAlive(project, now = Date.now()) {
+  const beat = readJson(join(project.dir, 'captain.json'))
+  return Boolean(beat && now - beat.at < 20_000)
 }
 
 export function eventsVersion(project) {
@@ -116,20 +154,24 @@ export function eventsVersion(project) {
   }
 }
 
-// 기록이 커지면 최근 것만 남긴다. 일하는 중인 직원이 없을 때(세션 시작)만 부른다.
+// 기록이 커지면 오래된 상태 기록부터 지운다. 대화는 더 오래 남긴다. 세션을 시작할 때만 부른다.
 export function rotateEvents(project) {
   const path = eventsPath(project)
   if (!existsSync(path) || statSync(path).size < ROTATE_BYTES) return
-  const lines = readFileSync(path, 'utf8').trimEnd().split('\n').slice(-ROTATE_KEEP)
+  const all = readFileSync(path, 'utf8').trimEnd().split('\n')
+  const talk = new Set(all.filter(line => /"type":"(message|order)"/.test(line)).slice(-ROTATE_KEEP))
+  const lines = all.filter((line, index) => index >= all.length - ROTATE_KEEP || talk.has(line))
   const temp = `${path}.tmp`
   writeFileSync(temp, `${lines.join('\n')}\n`, { mode: 0o600 })
   renameSync(temp, path)
 }
 
-// 화면에서 온 지시를 대장의 접수함에 넣는다. 실행 중인 Claude Code가 가져간다.
-export function dropOrder(project, { text, to = 'captain' }) {
-  const order = { id: newId('o'), at: Date.now(), room: 'main', from: 'boss', to, text }
-  say(project, 'boss', to, text, { kind: 'order', thread: order.id })
+// 지시를 대장의 접수함에 넣는다. 실행 중인 Claude Code가 가져간다.
+// from이 boss가 아니면 직원의 제안이다. 대장에게도 대표의 말이 아니라고 알린다.
+export function dropOrder(project, { text, to = 'captain', from = 'boss', room = 'main', thread, isQuiet = false }) {
+  const id = newId('o')
+  const order = { id, at: Date.now(), room, from, to, text, thread: thread ?? id }
+  if (!isQuiet) say(project, from, to, text, { kind: 'order', thread: order.thread, room })
   writeJson(join(project.dir, 'inbox', `${order.id}.json`), order)
   return order
 }

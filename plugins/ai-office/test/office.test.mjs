@@ -1,100 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
-import { after, before, beforeEach, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-
-const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
-const OFFICE = join(PLUGIN, 'scripts', 'office.mjs')
-const base = realpathSync(mkdtempSync(join(tmpdir(), 'office-test-')))
-const bin = join(base, 'bin')
-let home, repo, env
-
-// 각 AI의 실제 출력 형식을 흉내 낸 가짜 CLI. 받은 인자와 환경을 남겨 확인한다.
-const FAKE = {
-  codex: `
-    const dir = args[args.indexOf('-C') + 1]
-    if (process.env.FAKE_CODEX === 'logout') { console.error('Error: Not logged in. Run \`codex login\`'); process.exit(1) }
-    if (process.env.FAKE_CODEX === 'mute') return setTimeout(() => {}, 15000)
-    if (process.env.FAKE_CODEX === 'hang') { out({ type: 'item.started', item: { type: 'reasoning' } }); setTimeout(() => {}, 15000); return }
-    out({ type: 'item.started', item: { type: 'command_execution', command: 'ls' } })
-    if (args.includes('workspace-write')) {
-      fs.writeFileSync(path.join(dir, 'app.js'), 'console.log("고침")\\n')
-      fs.writeFileSync(path.join(dir, '새 파일.txt'), '한글\\n')
-      out({ type: 'item.completed', item: { type: 'file_change', changes: [{ path: 'app.js', kind: 'update' }] } })
-    }
-    const verdict = /리뷰할 변경|검토할 보고서/.test(stdin) ? '\\n판정: ' + (process.env.FAKE_VERDICT ?? '통과') : ''
-    out({ type: 'item.completed', item: { type: 'agent_message', text: 'GPT 보고' + verdict } })`,
-  muse: `
-    out({ payload: { kind: 'run_output_delta', text: '부분' } })
-    out({ payload: { kind: 'run_terminal', terminal: 'completed', text: 'Muse 보고 ' + (fs.readFileSync(args[args.indexOf('--prompt-file') + 1], 'utf8').includes('화면 개발자') ? '지시서 읽음' : '') } })`,
-  opencode: `
-    out({ type: 'tool_use', part: { tool: 'read', state: { input: { filePath: 'app.js' } } } })
-    if (process.env.FAKE_QUIET) fs.writeFileSync('app.js', '// 조용히 고침\\n')
-    else out({ type: 'text', part: { text: '피클 보고' } })`,
-  agy: `
-    if (args[0] === 'login') process.exit(process.env.FAKE_AGY === 'logout' ? 1 : 0)
-    console.log('Gemini 보고'); console.log('판정: 통과')`,
-  claude: `
-    const edit = args.join(' ').includes('Read,Edit,Write')
-    if (edit) fs.writeFileSync('app.js', 'console.log("대타")\\n')
-    out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'app.js' } }] } })
-    out({ type: 'result', is_error: false, result: 'Claude 대타 보고\\n판정: 통과' })`,
-}
-
-before(() => {
-  mkdirSync(bin)
-  for (const [name, body] of Object.entries(FAKE)) {
-    writeFileSync(join(bin, name), `#!${process.execPath}
-const fs = require('fs'), path = require('path')
-const args = process.argv.slice(2)
-const out = value => console.log(JSON.stringify(value))
-const list = dir => fs.readdirSync(dir, { recursive: true }).map(String).filter(one => !one.startsWith('.git/') && one !== '.git')
-let stdin = ''
-const wantsStdin = ${['codex', 'opencode', 'claude'].includes(name)}
-const main = () => {
-  fs.writeFileSync(process.env.FAKE_LOG + '.${name}.json', JSON.stringify({ args, stdin, cwd: process.cwd(), files: list(process.cwd()), env: process.env }))
-  ;(() => {${body}})()
-}
-if (wantsStdin) { process.stdin.on('data', chunk => { stdin += chunk }); process.stdin.on('end', main) } else main()
-`)
-    chmodSync(join(bin, name), 0o755)
-  }
-})
-after(() => rmSync(base, { recursive: true, force: true }))
-
-beforeEach(() => {
-  home = mkdtempSync(join(base, 'home-'))
-  repo = mkdtempSync(join(base, 'repo-'))
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo })
-  git('init', '-q')
-  writeFileSync(join(repo, 'app.js'), 'console.log("원본")\n')
-  writeFileSync(join(repo, '.gitignore'), 'ignored.log\n')
-  writeFileSync(join(repo, 'AGENTS.md'), '# 규칙\n')
-  mkdirSync(join(repo, 'src'))
-  writeFileSync(join(repo, 'src', 'secret-plan.js'), '// 외부 유출 금지\n')
-  writeFileSync(join(repo, '.env'), 'KEY=비밀\n')
-  git('add', '-A')
-  git('commit', '-qm', '시작')
-  env = {
-    ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, AI_OFFICE_HOME: home, FAKE_LOG: join(home, 'seen'),
-    OPENAI_API_KEY: 'sk-should-not-leak', META_API_KEY: 'should-not-leak',
-  }
-  delete env.AI_OFFICE_CHILD
-})
-
-function office(args, { input = '', extra = {} } = {}) {
-  const out = spawnSync(process.execPath, [OFFICE, ...args], { cwd: repo, input, encoding: 'utf8', env: { ...env, ...extra } })
-  return { code: out.status, text: out.stdout + out.stderr }
-}
-const seen = name => JSON.parse(readFileSync(join(home, `seen.${name}.json`), 'utf8'))
-const jobId = text => text.match(/일감 (j\w+)/)[1]
-const read = path => readFileSync(join(repo, path), 'utf8')
-const project = () => join(home, 'projects', readdirSync(join(home, 'projects'))[0])
-const events = () => readFileSync(join(project(), 'events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+import { delimiter, join } from 'node:path'
+import { test } from 'node:test'
+import { base, bin, env, events, home, jobId, OFFICE, office, PLUGIN, project, read, repo, seen } from './fixture.mjs'
 
 test('GPT의 변경은 리뷰를 통과해야 원본에 들어가고, 되돌릴 수 있다', () => {
   const ran = office(['run', '--as', 'gpt-dev', '--title', '고치기'], { input: '고쳐 주세요' })
@@ -319,7 +229,7 @@ test('훅은 사무실을 연 프로젝트에서만 기록한다', () => {
   assert.equal(events().length, before, '내부 작업의 추천 문구는 남기지 않는다')
 })
 
-test('화면 서버는 열쇠와 주소를 확인하고 지시를 접수함에 넣는다', async () => {
+test('화면 서버는 열쇠와 주소를 확인하고, 말과 부서 추가를 받는다', async () => {
   office(['status'])
   const child = spawn(process.execPath, [OFFICE, 'serve', '--port', '0'], { cwd: repo, env })
   try {
@@ -336,23 +246,39 @@ test('화면 서버는 열쇠와 주소를 확인하고 지시를 접수함에 �
       req.end(body)
     })
     const auth = { Authorization: `Bearer ${token}` }
-    const post = { method: 'POST', body: JSON.stringify({ text: '로그인 고쳐 줘', to: 'gpt-dev' }) }
+    const post = { method: 'POST', body: JSON.stringify({ text: '배너를 만들어 줘' }) }
     assert.equal((await call(`/api/state?p=${key}`)).status, 401)
     assert.equal((await call(`/api/state?p=${key}`, { headers: { ...auth, Host: 'evil.example' } })).status, 403)
-    assert.equal((await call(`/api/order?p=${key}`, { ...post, headers: { ...auth, Origin: 'https://evil.example', 'Content-Type': 'application/json' } })).status, 403)
-    assert.equal((await call(`/api/order?p=${key}`, { ...post, headers: { ...auth, 'Content-Type': 'text/plain' } })).status, 400)
+    assert.equal((await call(`/api/chat?p=${key}`, { ...post, headers: { ...auth, Origin: 'https://evil.example', 'Content-Type': 'application/json' } })).status, 403)
+    assert.equal((await call(`/api/chat?p=${key}`, { ...post, headers: { ...auth, 'Content-Type': 'text/plain' } })).status, 400)
     assert.equal((await call('/api/state?p=../../etc', { headers: auth })).status, 404)
     assert.equal((await call(`/api/job?p=${key}&id=../../x`, { headers: auth })).status, 400)
     assert.equal((await call('/')).status, 200)
     assert.equal(readdirSync(join(project(), 'inbox')).length, 0)
 
-    assert.equal((await call(`/api/order?p=${key}`, { ...post, headers: { ...auth, 'Content-Type': 'application/json' } })).status, 200)
-    const [file] = readdirSync(join(project(), 'inbox'))
-    const order = JSON.parse(readFileSync(join(project(), 'inbox', file), 'utf8'))
-    assert.deepEqual([order.text, order.to, order.from], ['로그인 고쳐 줘', 'gpt-dev', 'boss'])
+    assert.equal((await call(`/api/chat?p=${key}`, { ...post, headers: { ...auth, 'Content-Type': 'application/json' } })).status, 200)
+    // 만들 일이라서 대장의 접수함으로 간다
+    let files = []
+    for (let i = 0; i < 60 && !files.length; i++) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      files = readdirSync(join(project(), 'inbox')).filter(name => name.endsWith('.json'))
+    }
+    const order = JSON.parse(readFileSync(join(project(), 'inbox', files[0]), 'utf8'))
+    assert.deepEqual([order.text, order.from, order.room], ['배너를 만들어 줘', 'boss', 'main'])
     const state = JSON.parse((await call(`/api/state?p=${key}`, { headers: auth })).text)
-    assert.equal(state.state.messages.at(-1).text, '로그인 고쳐 줘')
-    assert.equal(state.pending, 1)
+    const said = state.state.messages.find(one => one.from === 'boss')
+    assert.equal(said.text, '배너를 만들어 줘')
+    assert.equal(order.thread, said.id)
+
+    const dept = body => call(`/api/departments?p=${key}`, { method: 'POST', body: JSON.stringify(body), headers: { ...auth, 'Content-Type': 'application/json' } })
+    assert.equal((await dept({ add: '/etc' })).status, 400)
+    assert.equal((await dept({ add: 'tone' })).status, 200)
+    assert.equal((await dept({ name: '영상팀', goal: '쇼츠', employees: [{ name: '대본 작가', engine: 'muse', mode: 'write', strength: '30초 대본' }] })).status, 200)
+    assert.match((await dept({ name: '영상팀', employees: [{ name: '다른 작가', engine: 'gpt', mode: 'read', strength: 'x' }] })).text, /이미 있는 부서 이름/)
+    assert.match((await dept({ name: '<b>팀', employees: [] })).text, /부서 이름/)
+    const after = JSON.parse((await call(`/api/state?p=${key}`, { headers: auth })).text).state
+    assert.ok(after.rooms.some(one => one.name === '문장 검수부') && after.rooms.some(one => one.name === '영상팀'))
+    assert.ok(after.employees.some(one => one.name === '대본 작가' && one.room === 'team1'))
   } finally {
     child.kill()
   }

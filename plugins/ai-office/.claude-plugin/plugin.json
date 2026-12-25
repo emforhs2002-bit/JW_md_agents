@@ -1,8 +1,8 @@
 {
   "name": "ai-office",
   "displayName": "AI 오피스",
-  "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 검토까지 시키는 사무실. 블로그와 SNS 콘텐츠를 만들고, 수익화 방법을 공부해 회사 지식으로 쌓고, 개발도 합니다. 구독으로 로그인한 CLI를 직접 호출합니다.",
-  "version": "0.2.0",
+  "description": "Claude Code가 대장이 되어 GPT, Muse, Gemini, 피클에게 일을 나눠 주고 검토까지 시키는 사무실. 단톡방에서 말을 걸면 맞는 직원이 답하고, 만들 일은 알아서 진행합니다. 블로그와 SNS 콘텐츠, 수익화 공부, 개발을 맡기고 부서를 추가할 수 있습니다.",
+  "version": "0.3.0",
   "author": {
     "name": "emforhs2002-bit"
   },

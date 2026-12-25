@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { clip, describeTool } from '../lib/core.mjs'
-import { appendEvent, currentThread, loadConfig, officeHome, openProject, rotateEvents, setStatus } from '../lib/store.mjs'
+import { appendEvent, currentOrder, loadConfig, officeHome, openProject, roomOfThread, rotateEvents, setStatus } from '../lib/store.mjs'
 
 const BUILT_IN = { 'general-purpose': '지원 요원', claude: '지원 요원', Explore: '탐색 요원', Plan: '설계 요원', 'web-fetch': '웹 조사 요원' }
 
@@ -33,10 +33,7 @@ async function main(e) {
       appendEvent(project, { type: 'session', from: 'captain', data: { state: 'start', sessionId: e.session_id } })
       break
     case 'UserPromptSubmit':
-      // 화면에서 보낸 지시와 시스템 알림은 이미 기록됐거나 대표의 말이 아니다.
-      if (!/^\s*(<|\[AI 오피스 지시창\])/.test(e.prompt ?? '')) {
-        appendEvent(project, { type: 'message', from: 'boss', to: 'captain', kind: 'order', text: clip(e.prompt, 600) })
-      }
+      takeOrder(project, e.prompt ?? '')
       setStatus(project, 'captain', 'working', /^\s*</.test(e.prompt ?? '') ? '보고 확인 중' : '지시 읽는 중')
       break
     case 'PreToolUse':
@@ -58,18 +55,33 @@ async function main(e) {
       break
     case 'SubagentStop':
       if (!who.isMain) {
-        appendEvent(project, { type: 'message', from: who.id, to: 'captain', kind: 'report', thread: currentThread(project), text: clip(e.last_assistant_message, 200) || '일을 마쳤습니다.', data: who.extra?.data })
+        appendEvent(project, { type: 'message', from: who.id, to: 'captain', kind: 'report', ...currentOrder(project), text: clip(e.last_assistant_message, 200) || '일을 마쳤습니다.', data: who.extra?.data })
         setStatus(project, who.id, 'idle', '')
       }
       break
     case 'Stop':
-      if (e.last_assistant_message) appendEvent(project, { type: 'message', from: 'captain', to: 'boss', kind: 'report', thread: currentThread(project), text: clip(e.last_assistant_message, 600) })
+      if (e.last_assistant_message) appendEvent(project, { type: 'message', from: 'captain', to: 'boss', kind: 'report', ...currentOrder(project), text: String(e.last_assistant_message).trim().slice(0, 3000) })
       setStatus(project, 'captain', 'idle', '')
       break
     case 'SessionEnd':
       appendEvent(project, { type: 'session', from: 'captain', data: { state: 'end', sessionId: e.session_id } })
       break
   }
+}
+
+// 대장이 어떤 지시를 처리하기 시작했는지 남긴다. 이어지는 배정과 보고가 그 지시의 방으로 간다.
+function takeOrder(project, prompt) {
+  if (/^\s*</.test(prompt)) return
+  // 직원의 제안 앞에는 Claude Code가 안내문을 붙이므로 어디에 있든 찾는다.
+  const thread = prompt.match(/\[AI 오피스 [^\]]*\][\s\S]*지시 번호: (\w+)/)?.[1]
+  if (thread) {
+    appendEvent(project, { type: 'order', from: 'captain', thread, room: roomOfThread(project, thread) ?? 'main' })
+    return
+  }
+  // 패널에서 보낸 말은 앞뒤에 붙은 안내를 떼고 대표가 쓴 말만 남긴다.
+  const text = prompt.replace(/^\s*\[AI 오피스 대표의 지시\]\s*/, '').replace(/\n\n\(사무실이 열려 있습니다\.[\s\S]*\)\s*$/, '').trim()
+  const said = appendEvent(project, { type: 'message', from: 'boss', to: 'captain', kind: 'order', text: text.slice(0, 3000) })
+  appendEvent(project, { type: 'order', from: 'captain', thread: said.id })
 }
 
 // ai-office:planner 같은 명단 속 직원이면 그 자리, 그 밖의 에이전트는 초빙 전문가로 앉힌다.

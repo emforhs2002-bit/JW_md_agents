@@ -13,6 +13,23 @@ export const DEFAULT_CONFIG = {
   // 로그인이 안 됐거나 실행에 실패한 AI의 일을 대신할 연결. null이면 대신하지 않는다.
   fallback: 'claude',
 
+  // 단톡방. 직원끼리 끝없이 떠들지 않게 하는 한도다.
+  chat: {
+    maxReplies: 6,      // 말 한마디에서 시작된 직원 답장의 최대 수
+    dailyLimit: 60,     // AI마다 하루에 단톡방에서 부를 수 있는 횟수
+    timeoutSec: 180,
+    routerModel: 'haiku', // 누가 답할지 고르는 데만 쓰는 가벼운 모델
+  },
+
+  departments: [
+    { id: 'front', name: '대표석' },
+    { id: 'plan', name: '기획 테이블', goal: '계획과 자료 조사' },
+    { id: 'mkt', name: '마케팅실', goal: '블로그, 인스타그램, 페이스북 콘텐츠' },
+    { id: 'study', name: '자료실', goal: '수익화 공부와 지식 정리' },
+    { id: 'dev', name: '개발실', goal: '프로그램과 화면 만들기' },
+    { id: 'check', name: '검사실', goal: '검토와 확인' },
+  ],
+
   engines: {
     claude: { label: 'Claude', model: null, dataUse: 'private' },
     gpt: { label: 'GPT', model: null, dataUse: 'private' },
@@ -34,7 +51,7 @@ export const DEFAULT_CONFIG = {
     },
     {
       id: 'researcher', name: '리서처', engine: 'gemini', kind: 'external', room: 'plan', mode: 'read',
-      persona: 'researcher', reviewAs: 'editor', strength: '긴 문서와 넓은 코드 훑기, 자료 조사',
+      persona: 'researcher', refs: ['marketingskills/customer-research.md'], reviewAs: 'editor', strength: '긴 문서와 넓은 코드 훑기, 자료 조사',
     },
     {
       id: 'gpt-dev', name: '메인 개발자', engine: 'gpt', kind: 'external', room: 'dev', mode: 'write',
@@ -50,19 +67,19 @@ export const DEFAULT_CONFIG = {
     },
     {
       id: 'blog', name: '블로그 작가', engine: 'gpt', kind: 'external', room: 'mkt', mode: 'write',
-      persona: 'blog', reviewAs: 'editor', strength: '블로그 글, 제목과 검색어, 긴 글 다듬기',
+      persona: 'blog', refs: ['marketingskills/copywriting.md', 'marketingskills/content-strategy.md'], reviewAs: 'editor', strength: '블로그 글, 제목과 검색어, 긴 글 다듬기',
     },
     {
       id: 'sns', name: 'SNS 담당', engine: 'muse', kind: 'external', room: 'mkt', mode: 'write',
-      persona: 'sns', reviewAs: 'editor', strength: '인스타 카드와 릴스 대본, 페이스북 글, 그림 지시문',
+      persona: 'sns', refs: ['marketingskills/social.md', 'marketingskills/carousel-frameworks.md', 'marketingskills/short-form-video.md', 'marketingskills/platform-limits.md'], reviewAs: 'editor', strength: '인스타 카드와 릴스 대본, 페이스북 글, 그림 지시문',
     },
     {
       id: 'money', name: '수익화 연구원', engine: 'gemini', kind: 'external', room: 'study', mode: 'read',
-      persona: 'money', reviewAs: 'editor', strength: '수익화 방법 조사, 비용과 조건 따지기, 지식 노트',
+      persona: 'money', refs: ['marketingskills/offers.md'], reviewAs: 'editor', strength: '수익화 방법 조사, 비용과 조건 따지기, 지식 노트',
     },
     {
       id: 'reviewer', name: '검토 담당', engine: 'cross', kind: 'external', room: 'check', mode: 'read',
-      persona: 'reviewer', strength: '코드, 글, 조사 결과를 작성자와 다른 AI로 교차 검토',
+      persona: 'reviewer', reviews: true, strength: '코드, 글, 조사 결과를 작성자와 다른 AI로 교차 검토',
     },
     {
       id: 'qa', name: 'QA', engine: 'claude', kind: 'subagent', room: 'check', mode: 'read',
@@ -78,14 +95,25 @@ export const DEFAULT_CONFIG = {
   reviewOrder: ['gpt', 'gemini', 'muse', 'claude'],
 }
 
-export const ROOMS = {
-  front: '대표석',
-  plan: '기획 테이블',
-  mkt: '마케팅실',
-  study: '자료실',
-  dev: '개발실',
-  check: '검사실',
-  lounge: '휴게실',
+// 추가한 부서(department.json)를 설정 한 겹으로 바꾼다. 부서 하나가 사무실의 방 하나, 단톡방 하나가 된다.
+export function departmentLayer(dept, folder) {
+  return {
+    departments: [{ id: dept.id, name: dept.name, goal: dept.goal ?? '', isCustom: true }],
+    employees: dept.employees.map(({ guide, ...one }) => ({
+      ...one, room: dept.id, kind: 'external', ...(guide ? { guidePath: `${folder}/${guide}` } : {}),
+      ...(one.gate ? { reviews: true } : {}),
+    })),
+  }
+}
+
+// 단톡방 목록: 전체방, 부서방, 직원과의 1:1 방.
+export function chatRooms(config) {
+  const everyone = config.employees.map(one => one.id)
+  return [
+    { id: 'main', name: '전체방', members: everyone },
+    ...config.departments.map(dept => ({ id: `dept:${dept.id}`, name: dept.name, goal: dept.goal, members: config.employees.filter(one => one.room === dept.id && one.kind !== 'captain').map(one => one.id) })).filter(room => room.members.length),
+    ...config.employees.map(one => ({ id: `dm:${one.id}`, name: one.name, members: [one.id], isDirect: true })),
+  ]
 }
 
 // 뒤에 온 설정이 이긴다. 직원은 id가 같으면 덮어쓰고, 새 id면 추가한다.
@@ -98,6 +126,12 @@ export function mergeConfig(...layers) {
     }
     for (const [id, engine] of Object.entries(layer.engines ?? {})) {
       out.engines[id] = { label: id, model: null, dataUse: 'private', ...out.engines[id], ...engine }
+    }
+    Object.assign(out.chat, layer.chat)
+    for (const dept of layer.departments ?? []) {
+      const at = out.departments.findIndex(one => one.id === dept.id)
+      if (at >= 0) out.departments[at] = { ...out.departments[at], ...dept }
+      else out.departments.push(dept)
     }
     for (const person of layer.employees ?? []) {
       if (!person?.id) continue

@@ -9,8 +9,11 @@ import { removeAvatar, setAvatar } from '../lib/avatars.mjs'
 import { clip, duration, engineLabel } from '../lib/core.mjs'
 import { childEnv, command, resolveEngine } from '../lib/engines.mjs'
 import { applyJob, cancelJob, runJob, saveReport, undoJob, VERDICT } from '../lib/runner.mjs'
-import { captainAlive, officeUrl, serverFile, startServer } from '../lib/server.mjs'
-import { currentThread, dropOrder, jobDir, loadConfig, openProject, readJob, readJson, readState, say } from '../lib/store.mjs'
+import { postChat, stopChat } from '../lib/chat.mjs'
+import { addDepartment, listAdded, listCatalog, removeDepartment } from '../lib/departments.mjs'
+import { officeUrl, serverFile, startServer } from '../lib/server.mjs'
+import { captainAlive, currentOrder, dropOrder, jobDir, loadConfig, openProject, readEvents, readJob, readJson, readState, say } from '../lib/store.mjs'
+import { checkTone, compareFacts, describeTone } from '../lib/tone.mjs'
 
 const HELP = `AI 오피스
 
@@ -19,7 +22,10 @@ const HELP = `AI 오피스
   status                   지금 누가 무엇을 하는지 보기
   stats                    AI별 실적 (배정 기준)
   tell "내용"              실행 중인 대장에게 지시 보내기
+  chat "내용" [--room 방]  단톡방에 말 걸기 (멈추기: chat --stop)
   company <폴더>           마케팅 회사 폴더 새로 만들기
+  dept                     부서 목록 (추가: dept add <부서나 폴더>, 없애기: dept remove <부서>)
+  tone <파일> [--before <고치기 전 파일>]   비문, 번역투, 되풀이되는 말투, 달라진 숫자 찾기
   avatar <직원> <그림> [--pose working|idle]   직원 그림 넣기 (빼기: --remove)
 
 대장이 쓰는 명령
@@ -41,6 +47,7 @@ const { values: flags, positionals } = parseArgs({
     on: { type: 'string' }, engine: { type: 'string' }, thread: { type: 'string' }, 'no-fallback': { type: 'boolean' },
     'skip-review': { type: 'string' }, diff: { type: 'boolean' }, port: { type: 'string' }, 'no-browser': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' }, pose: { type: 'string' }, remove: { type: 'boolean' },
+    room: { type: 'string' }, detach: { type: 'boolean' }, stop: { type: 'boolean' }, before: { type: 'string' },
   },
 })
 const [action, ...rest] = positionals
@@ -83,7 +90,8 @@ const actions = {
     renameSync(join(target, 'gitignore'), join(target, '.gitignore'))
     const git = spawnSync('git', ['init', '-q'], { cwd: target, windowsHide: true })
     if (git.status !== 0) throw new Error('폴더는 만들었지만 git init 에 실패했습니다. git을 설치한 뒤 그 폴더에서 실행해 주세요.')
-    print(`회사 폴더를 만들었습니다: ${target}\n먼저 회사/브랜드.md 와 회사/목표.md 를 채우세요. Claude Code에 "빈칸을 물어보며 채워 줘"라고 해도 됩니다.`)
+    if (!listAdded().some(one => one.id === 'tone')) addDepartment('tone')
+    print(`회사 폴더를 만들고 문장 검수부를 추가했습니다: ${target}\n먼저 회사/브랜드.md 와 회사/목표.md 를 채우세요. Claude Code에 "빈칸을 물어보며 채워 줘"라고 해도 됩니다.`)
   },
 
   async avatar(project) {
@@ -116,13 +124,50 @@ const actions = {
 
   async say(project) {
     if (!rest.length) throw new Error('할 말을 적어 주세요.')
-    say(project, 'captain', 'boss', rest.join(' '), { kind: 'report', thread: flags.thread ?? currentThread(project) })
+    say(project, 'captain', 'boss', rest.join(' '), { kind: 'report', ...currentOrder(project), ...(flags.thread ? { thread: flags.thread } : {}) })
   },
 
   async tell(project) {
     if (!rest.length) throw new Error('지시 내용을 적어 주세요.')
     dropOrder(project, { text: rest.join(' ') })
     print(captainAlive(project) ? '대장에게 전달했습니다.' : '접수함에 넣었습니다. 이 프로젝트에서 Claude Code를 켜고 /office 를 입력하면 시작합니다.')
+  },
+
+  async chat(project) {
+    const room = flags.room ?? 'main'
+    if (flags.stop) return stopChat(project, room)
+    const text = rest.join(' ')
+    // 패널은 오래 기다릴 수 없으므로 따로 떼어 놓고 돌린다.
+    if (flags.detach) {
+      spawn(process.execPath, [fileURLToPath(import.meta.url), 'chat', '--room', room, '--', text], { cwd: process.cwd(), detached: true, stdio: 'ignore', windowsHide: true }).unref()
+      return
+    }
+    const { message, done } = postChat(project, { text, room })
+    await done
+    const names = new Map([['office', '알림'], ...loadConfig(project.root).employees.map(one => [one.id, one.name])])
+    for (const one of readEvents(project)) {
+      if (one.type === 'message' && one.at >= message.at && one.id !== message.id && one.room === room) print(`${names.get(one.from) ?? one.from}: ${one.text}${one.data?.order ? `\n  → 대장에게: ${one.data.order}` : ''}\n`)
+    }
+  },
+
+  async dept() {
+    const [what = 'list', which] = rest
+    if (what === 'add') {
+      const dept = addDepartment(which ?? '')
+      return print(`부서를 추가했습니다: ${dept.name}. 직원: ${dept.employees.map(one => one.name).join(', ')}${dept.employees.some(one => one.gate) ? `\n이제 ${dept.employees.filter(one => one.gate).flatMap(one => one.gate).join(', ')} 의 파일은 이 부서의 검수를 통과해야 반영됩니다.` : ''}`)
+    }
+    if (what === 'remove') return print(`부서를 없앴습니다: ${removeDepartment(which ?? '').name}`)
+    if (what !== 'list') throw new Error('dept 다음에는 list, add, remove 중 하나를 적어 주세요.')
+    const show = one => `  ${one.id}  ${one.name}: ${one.employees.map(person => person.name).join(', ')}`
+    const added = listAdded()
+    const ready = listCatalog().filter(one => !one.isAdded)
+    print(`추가한 부서\n${added.map(show).join('\n') || '  없음'}\n\n바로 추가할 수 있는 부서\n${ready.map(show).join('\n') || '  없음'}`)
+  },
+
+  async tone() {
+    if (!rest[0]) throw new Error('점검할 파일을 적어 주세요.')
+    const text = readFileSync(rest[0], 'utf8')
+    print(describeTone(checkTone(text), flags.before ? compareFacts(readFileSync(flags.before, 'utf8'), text) : null))
   },
 
   async status(project) {
@@ -182,6 +227,8 @@ const actions = {
       info = await startServer({ port: 0 })
     }
     print(`AI 오피스 화면 서버: 127.0.0.1:${info.port}`)
+    // 답장을 쓰던 AI가 먼저 멈출 틈을 준 뒤 끝낸다.
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => setTimeout(() => process.exit(0), 300))
   },
 
   async open(project) {

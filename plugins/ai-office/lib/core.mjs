@@ -8,7 +8,7 @@
 
 export const EVENT_VERSION = 1
 const STALE_MS = 12 * 60 * 1000
-const KEEP_MESSAGES = 200
+const KEEP_MESSAGES = 400
 
 export function normalizePath(path) {
   let out = String(path).replace(/\\/g, '/').replace(/\/+$/, '')
@@ -67,7 +67,7 @@ export function reduce(events, config, now = Date.now()) {
     people.set(one.id, {
       ...one,
       engineLabel: engineLabel(config, one.engine),
-      status: 'idle', activity: '', since: 0, updated: 0, job: null, standIn: null, isGuest: false,
+      status: 'idle', activity: '', since: 0, updated: 0, job: null, standIn: null, chat: null, isGuest: false,
     })
   }
   const jobs = new Map()
@@ -89,6 +89,16 @@ export function reduce(events, config, now = Date.now()) {
       const one = people.get(event.from) ?? guest(people, event)
       if (!one) continue
       const status = event.data?.status ?? 'idle'
+      // 채팅 답장은 하던 일을 가리지 않는다. 일이 없을 때만 답장 쓰는 모습을 보인다.
+      if (event.data?.isChat) {
+        one.chat = status === 'idle' ? null : event.room
+        if (one.status !== 'idle' && !one.isOnlyChat) continue
+        one.isOnlyChat = status !== 'idle'
+        if (status !== 'idle' && one.status === 'idle') one.since = event.at
+        Object.assign(one, { status, updated: event.at, activity: status === 'idle' ? '' : event.text, standIn: event.data.standIn ?? null })
+        continue
+      }
+      one.isOnlyChat = false
       if (status !== 'idle' && one.status === 'idle') one.since = event.at
       one.status = status
       one.updated = event.at
@@ -113,7 +123,7 @@ export function reduce(events, config, now = Date.now()) {
   for (const [id, one] of people) {
     if (one.status !== 'idle' && now - one.updated > STALE_MS) {
       if (one.isGuest) people.delete(id)
-      else Object.assign(one, { status: 'idle', activity: '', job: null, standIn: null })
+      else Object.assign(one, { status: 'idle', activity: '', job: null, standIn: null, chat: null })
     }
   }
 

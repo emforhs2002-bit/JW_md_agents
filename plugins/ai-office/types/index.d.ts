@@ -14,7 +14,7 @@ export type OfficeMessage = { id: string; at: number; from: string; to?: string;
 
 export type OfficeEvent = { v: number; type: string; from: string; at: number }
 
-export type OfficeConfig = { employees: { id: string; name: string }[] }
+export type OfficeConfig = { employees: { id: string; name: string }[]; departments: { id: string; name: string; goal?: string }[] }
 
 export type OfficeState = {
   employees: OfficeEmployee[]
@@ -25,6 +25,7 @@ export type OfficeState = {
 
 export type OfficeView = {
   project: string
+  departments: { id: string; name: string }[]
   employees: OfficeEmployee[]
   working: number
   waiting: number

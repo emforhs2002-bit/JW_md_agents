@@ -2,56 +2,93 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI 오피스</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-9 4-14 10-14s10 5 10 14c0 5-4 8-10 8S6 25 6 20z' fill='%23D97757'/%3E%3Ccircle cx='12.5' cy='17' r='1.8' fill='%231E2A32'/%3E%3Ccircle cx='19.5' cy='17' r='1.8' fill='%231E2A32'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body data-tab="chat">
 <header class="top">
   <h1 id="project">AI 오피스</h1>
   <p class="count"><span id="working">0</span>명 일하는 중<span class="of" id="total"></span></p>
+  <button type="button" class="quiet" id="dept-open">부서 추가</button>
   <p class="presence" id="presence" role="status"></p>
 </header>
 
 <main>
-  <section class="office" aria-label="사무실">
+  <section class="office" id="panel-office" aria-label="사무실">
     <div class="pan" id="pan">
       <div class="stage" id="stage"></div>
     </div>
   </section>
 
-  <aside class="side" aria-label="기록과 지시">
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tab-feed" aria-controls="feed" aria-selected="true">대화</button>
-      <button role="tab" id="tab-jobs" aria-controls="jobs" aria-selected="false" tabindex="-1">일감 <span id="waiting"></span></button>
-    </div>
-    <ol class="feed" id="feed" role="tabpanel" aria-labelledby="tab-feed" tabindex="0"></ol>
-    <ul class="jobs" id="jobs" role="tabpanel" aria-labelledby="tab-jobs" tabindex="0" hidden></ul>
+  <aside class="side">
+    <section class="rooms" id="rooms" aria-label="채팅방 목록">
+      <ul id="room-list"></ul>
+    </section>
 
-    <form class="order" id="order">
-      <div class="to">
-        <span id="to">대장에게</span>
-        <button type="button" id="to-reset" hidden>대장에게로 바꾸기</button>
-      </div>
-      <label class="sr" for="text">지시 내용</label>
-      <textarea id="text" rows="3" maxlength="8000" placeholder="시킬 일을 적으세요"></textarea>
-      <div class="send">
-        <p id="note" role="status"></p>
-        <button type="submit">보내기</button>
-      </div>
-    </form>
+    <section class="talk" id="talk" aria-label="채팅방" hidden>
+      <header class="talk-top">
+        <button type="button" id="back" aria-label="채팅방 목록으로">‹</button>
+        <div>
+          <h2 id="talk-name"></h2>
+          <p id="talk-sub"></p>
+        </div>
+        <button type="button" class="quiet" id="stop" hidden>멈추기</button>
+      </header>
+      <ol class="feed" id="feed" tabindex="0" aria-label="대화"></ol>
+      <form class="write" id="write">
+        <ul class="mentions" id="mentions" role="listbox" aria-label="부를 직원" hidden></ul>
+        <div class="reply" id="reply" hidden>
+          <p id="reply-text"></p>
+          <button type="button" class="quiet" id="reply-cancel">답장 취소</button>
+        </div>
+        <p id="note" role="status" hidden></p>
+        <div class="line">
+          <label class="sr" for="text">메시지</label>
+          <textarea id="text" rows="1" maxlength="4000" placeholder="메시지 입력, @로 직원 부르기"></textarea>
+          <button type="submit">보내기</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="jobs" id="jobs" aria-label="일감" hidden></section>
   </aside>
 </main>
+
+<nav class="tabs" aria-label="화면 바꾸기">
+  <button type="button" data-tab="office">사무실</button>
+  <button type="button" data-tab="chat">채팅 <span class="badge" id="unread" hidden></span></button>
+  <button type="button" data-tab="jobs">일감 <span class="badge" id="waiting" hidden></span></button>
+</nav>
 
 <dialog id="detail" aria-labelledby="detail-title">
   <header>
     <h2 id="detail-title"></h2>
-    <button type="button" id="detail-close">닫기</button>
+    <button type="button" data-close>닫기</button>
   </header>
-  <p id="detail-meta"></p>
-  <button type="button" id="detail-cancel" hidden>작업 멈추기</button>
+  <p class="soft" id="detail-meta"></p>
+  <button type="button" id="detail-cancel" class="danger" hidden>작업 멈추기</button>
   <div id="detail-body"></div>
+</dialog>
+
+<dialog id="dept" aria-labelledby="dept-title">
+  <header>
+    <h2 id="dept-title">부서 추가</h2>
+    <button type="button" data-close>닫기</button>
+  </header>
+  <div id="dept-ready"></div>
+  <form id="dept-form">
+    <h3>새 부서 만들기</h3>
+    <label>부서 이름<input name="name" maxlength="14" required placeholder="예: 영상팀"></label>
+    <label>부서가 하는 일<input name="goal" maxlength="200" placeholder="예: 유튜브 쇼츠 기획과 대본"></label>
+    <div id="dept-people"></div>
+    <div class="dept-end">
+      <button type="button" class="quiet" id="dept-more">직원 더하기</button>
+      <button type="submit" class="primary">부서 만들기</button>
+    </div>
+    <p id="dept-note" role="status"></p>
+  </form>
 </dialog>
 <script type="module" src="/app.js"></script>
 </body>

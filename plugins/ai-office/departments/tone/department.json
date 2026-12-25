@@ -1,0 +1,27 @@
+{
+  "id": "tone",
+  "name": "문장 검수부",
+  "goal": "글이 나가기 전에 비문, 번역투, AI 티를 찾고, 고치면서 뜻이 바뀌지 않았는지 확인합니다.",
+  "employees": [
+    {
+      "id": "tone-checker",
+      "name": "문장 검수관",
+      "engine": "cross",
+      "mode": "read",
+      "guide": "tone-checker.md",
+      "refs": ["im-not-ai/quick-rules.md"],
+      "check": "tone",
+      "gate": ["콘텐츠/"],
+      "strength": "비문, 번역투, AI 티 찾기, 고치기 전과 뒤의 뜻 대조"
+    },
+    {
+      "id": "tone-editor",
+      "name": "윤문 담당",
+      "engine": "claude",
+      "mode": "write",
+      "guide": "tone-editor.md",
+      "refs": ["im-not-ai/quick-rules.md"],
+      "strength": "검수에서 걸린 문장만 뜻을 지키며 고치기"
+    }
+  ]
+}

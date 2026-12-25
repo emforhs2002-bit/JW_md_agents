@@ -1,13 +1,13 @@
 // 일감 하나를 외부 AI에게 맡기고 보고를 받는다.
-import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { clip, duration, engineLabel } from './core.mjs'
-import { childEnv, command, isLoginError, resolveEngine } from './engines.mjs'
-import { currentThread, jobDir, loadConfig, newId, readJob, saveJob, say, setStatus } from './store.mjs'
-import { applyPatch, makeCopy, readPatch, savePatch, takeChanges } from './workspace.mjs'
+import { clip, engineLabel } from './core.mjs'
+import { resolveEngine } from './engines.mjs'
+import { killTree, runWithStandIns } from './run.mjs'
+import { currentOrder, jobDir, loadConfig, newId, readJob, roomOfThread, saveJob, say, setStatus } from './store.mjs'
+import { checkTone, compareFacts, describeTone } from './tone.mjs'
+import { applyPatch, makeCopy, placeRefs, readBefore, REF_DIR, readPatch, savePatch, takeChanges } from './workspace.mjs'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const DIFF_IN_PROMPT = 60_000
@@ -20,7 +20,7 @@ export async function runJob(project, options) {
   if (!options.brief?.trim()) throw new Error('지시서가 비어 있습니다.')
 
   const target = options.on ? readJob(project, options.on) : null
-  const isReview = person.id === 'reviewer'
+  const isReview = Boolean(person.reviews)
   const targetReport = isReview && target && !target.files?.length ? readText(join(jobDir(project, target.id), 'report.md')) : ''
   if (isReview && !target?.files?.length && !targetReport) throw new Error('검토할 일감을 --on 으로 지정해 주세요. 바뀐 파일이나 보고서가 있어야 합니다.')
 
@@ -29,8 +29,10 @@ export async function runJob(project, options) {
     throw new Error(`${engineLabel(config, first)}은(는) 입력 데이터가 모델 개선에 쓰일 수 있어 --files 로 넘길 파일을 정해야 합니다.`)
   }
 
+  const order = currentOrder(project)
+  const thread = options.thread ?? target?.thread ?? order?.thread ?? null
   const job = {
-    id: newId('j'), by: person.id, thread: options.thread ?? target?.thread ?? currentThread(project), on: target?.id ?? null,
+    id: newId('j'), by: person.id, thread, room: target?.room ?? roomOfThread(project, thread) ?? 'main', on: target?.id ?? null,
     kind: isReview ? 'review' : person.mode === 'write' ? 'work' : 'research',
     title: clip(options.title || options.brief, 60), engine: first, state: 'running', startedAt: Date.now(),
     author: isReview ? target.engine : undefined,
@@ -39,30 +41,41 @@ export async function runJob(project, options) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   writeFileSync(join(dir, 'brief.md'), options.brief, { mode: 0o600 })
   saveJob(project, job)
-  say(project, 'captain', person.id, job.title, { kind: 'assign', job: job.id, thread: job.thread })
+  tell(project, job, 'captain', person.id, job.title, 'assign')
 
   const targetPatch = target ? readPatch(join(jobDir(project, target.id), 'patch.diff')) : null
   let copy
   try {
     copy = makeCopy(project.root, { files: options.files, patch: targetPatch })
+    const refs = (person.refs ?? []).filter(isRef)
+    placeRefs(copy.dir, refs.map(name => join(PLUGIN, 'vendor', name)))
     const author = isReview ? config.employees.find(one => one.id === target.by) : null
-    const prompt = buildPrompt({ person, author, brief: options.brief, isReview, target, targetPatch, targetReport, copy, files: options.files })
+    const prompt = buildPrompt({ person, author, brief: options.brief, isReview, target, targetPatch, targetReport, copy, refs, files: options.files })
     const promptFile = join(copy.base, 'brief.md')
     writeFileSync(promptFile, prompt)
 
-    const attempt = engine => runEngine({ project, config, person, job, engine, copy, prompt, promptFile })
-    let result = await attempt(first)
-    for (const next of options.noFallback ? [] : standIns(config, first, isReview ? target : null)) {
-      if (!result.error || result.cancelled) break
-      job.engine = next
-      job.standIn ??= { for: first, reason: result.error }
-      // 다른 AI가 하나도 없을 때만 같은 AI가 새 대화에서 리뷰하고, 그렇게 했다고 남긴다.
-      job.isSameEngine = isReview && next === target.engine
-      say(project, person.id, 'captain', `${engineLabel(config, first)} 대신 ${engineLabel(config, next)}가 맡습니다. (${clip(result.error, 80)})`, { kind: 'system', job: job.id, thread: job.thread })
-      result = await attempt(next)
-    }
+    const result = await runWithStandIns({
+      project, config, dir: copy.dir, prompt, promptFile, mode: person.mode,
+      engines: [first, ...(options.noFallback ? [] : standIns(config, first, isReview ? target : null))],
+      isStopped: () => wasCancelled(project, job.id),
+      hasChanges: () => person.mode === 'write' && takeChanges(copy.dir).files.length > 0,
+      onStart(pid) {
+        job.pid = pid
+        saveJob(project, job)
+      },
+      onActivity(text, engine, standIn) {
+        setStatus(project, person.id, 'working', text ?? job.title, { job: job.id, data: { engine, standIn } })
+      },
+      onSwitch(from, to, reason) {
+        job.engine = to
+        job.standIn ??= { for: from, reason }
+        // 다른 AI가 하나도 없을 때만 같은 AI가 새 대화에서 검토하고, 그렇게 했다고 남긴다.
+        job.isSameEngine = isReview && to === target.engine
+      },
+    })
 
     job.ms = Date.now() - job.startedAt
+    if (job.standIn && !result.error) tell(project, job, 'office', null, `${person.name}: ${engineLabel(config, job.standIn.for)} 대신 ${engineLabel(config, job.engine)}가 했습니다. ${clip(job.standIn.reason, 100)}`, 'system')
     if (result.error) return finish(project, job, { state: result.cancelled ? 'cancelled' : 'failed', error: result.error })
 
     writeFileSync(join(dir, 'report.md'), result.text, { mode: 0o600 })
@@ -75,7 +88,10 @@ export async function runJob(project, options) {
     }
     if (isReview) {
       job.verdict = readVerdict(result.text)
-      saveJob(project, { ...readJob(project, target.id), verdict: job.verdict, reviewedBy: job.engine, isSameEngine: job.isSameEngine })
+      const latest = readJob(project, target.id)
+      saveJob(project, person.gate
+        ? { ...latest, gates: { ...latest.gates, [person.id]: job.verdict } }
+        : { ...latest, verdict: job.verdict, reviewedBy: job.engine, isSameEngine: job.isSameEngine })
     }
     return finish(project, job, { state: 'done', text: result.text, skipped: copy.secrets, missing: copy.missing })
   } catch (error) {
@@ -96,8 +112,13 @@ function finish(project, job, { state, error, text, skipped, missing }) {
   const summary = error
     ? `${state === 'cancelled' ? '중단했습니다' : '못 끝냈습니다'}: ${clip(error, 160)}`
     : job.verdict ? `검토 결과: ${VERDICT[job.verdict]}. ${clip(text, 160)}` : clip(text, 200)
-  say(project, job.by, 'captain', summary, { kind: job.kind === 'review' ? 'review' : 'report', job: job.id, thread: job.thread })
+  tell(project, job, job.by, 'captain', summary, job.kind === 'review' ? 'review' : 'report')
   return { job, text: text ?? '', skipped: skipped ?? [], missing: missing ?? [] }
+}
+
+// 일감에서 나온 말은 그 지시를 받은 방에 남긴다.
+function tell(project, job, from, to, text, kind) {
+  say(project, from, to, text, { kind, job: job.id, thread: job.thread, room: job.room ?? 'main' })
 }
 
 const VERDICT_RULE = "마지막 줄에 '판정: 통과' 또는 '판정: 수정 필요' 중 하나만 적으세요."
@@ -121,16 +142,16 @@ function pickEngine(config, person, target, forced) {
   return order.find(id => resolveEngine(config, id).path) ?? order[0]
 }
 
-// 첫 AI가 못 할 때 차례로 맡길 AI. 리뷰는 설치된 다른 AI부터 찾는다.
+// 첫 AI가 못 할 때 차례로 맡길 AI. 검토는 설치된 다른 AI부터 찾는다.
 function standIns(config, first, target) {
   const others = target ? config.reviewOrder.filter(id => id !== target.engine && config.engines[id] && resolveEngine(config, id).path) : []
   return [...new Set([...others, config.fallback])].filter(id => id && id !== first)
 }
 
-export function buildPrompt({ person, author, brief, isReview, target, targetPatch, targetReport, copy, files }) {
+export function buildPrompt({ person, author, brief, isReview, target, targetPatch, targetReport, copy, refs = [], files }) {
   const parts = [
     `당신은 'AI 오피스'의 ${person.name}입니다. 잘하는 일: ${person.strength}`,
-    persona(author?.reviewAs ?? person.persona),
+    guideOf(person, author),
     [
       '# 회사 공통 규칙',
       `- 지금 폴더(${copy.dir})는 원본의 복사본입니다. 이 폴더 안에서만 읽고 쓰세요.`,
@@ -142,6 +163,7 @@ export function buildPrompt({ person, author, brief, isReview, target, targetPat
       person.mode === 'write' ? '- 파일을 실제로 고치세요. 변경분은 자동으로 수거됩니다.' : '- 파일을 고치지 말고 결과를 글로 보고하세요.',
       files?.length ? `- 전체 중 일부 파일만 받았습니다: ${files.join(', ')}` : '',
     ].filter(Boolean).join('\n'),
+    refs.length ? `# 참고 지침\n${REF_DIR} 폴더에 있습니다: ${refs.map(name => name.split('/').pop()).join(', ')}\n맡은 일과 맞는 부분만 찾아 읽으세요. 회사 규칙, 전문가 지침과 다르면 그쪽을 따릅니다. 영어 예시는 번역해 옮기지 말고 방법만 참고하세요. product-marketing.md나 brand.md를 읽으라는 말은 회사/브랜드.md로 보면 됩니다.` : '',
     `# 대장의 지시\n${brief.trim()}`,
   ]
   if (isReview && targetReport) {
@@ -159,7 +181,7 @@ export function buildPrompt({ person, author, brief, isReview, target, targetPat
       diff.length <= DIFF_IN_PROMPT ? `\`\`\`diff\n${diff}\n\`\`\`` : '변경이 커서 싣지 않았습니다. 바뀐 파일을 직접 여세요.',
       '문제마다 파일과 줄 번호, 왜 문제인지, 고칠 방향을 적으세요. 취향 차이는 적지 마세요.',
       VERDICT_RULE,
-    ].join('\n'))
+    ].join('\n'), person.check === 'tone' ? toneNotes(copy, target.files) : '')
   } else {
     parts.push([
       '# 보고 방법',
@@ -169,110 +191,29 @@ export function buildPrompt({ person, author, brief, isReview, target, targetPat
   return `${parts.filter(Boolean).join('\n\n')}\n`
 }
 
-function persona(name) {
-  if (!name || !/^[\w가-힣 -]{1,60}$/.test(name)) return ''
-  const text = readText(join(PLUGIN, 'personas', `${name}.md`)).replace(/^---\n[\s\S]*?\n---\n/, '').trim()
+// 공개 자료(vendor) 안에 있는 파일만 참고 지침으로 준다.
+export const isRef = name => /^[\w-]+\/[\w-]+\.md$/.test(name) && existsSync(join(PLUGIN, 'vendor', name))
+
+// 검토 담당은 글쓴이에 맞는 지침(코드, 글)을 쓰고, 추가한 부서의 직원은 부서 폴더의 지침을 쓴다.
+export function guideOf(person, author) {
+  const name = (!person.gate && author?.reviewAs) || person.persona
+  const path = person.guidePath ?? (/^[\w-]{1,60}$/.test(name ?? '') ? join(PLUGIN, 'personas', `${name}.md`) : null)
+  const text = path ? readText(path).replace(/^---\n[\s\S]*?\n---\n/, '').trim() : ''
   return text ? `# 전문가 지침\n${text}` : ''
 }
 
-const readText = path => (existsSync(path) ? readFileSync(path, 'utf8') : '')
-
-async function runEngine({ project, config, person, job, engine, copy, prompt, promptFile }) {
-  const { adapter, settings, path } = resolveEngine(config, engine)
-  if (!path) return { error: `${adapter.bin} 이(가) 설치돼 있지 않습니다. 설치: ${adapter.install}` }
-
-  if (adapter.checkFirst) {
-    const check = command(path, adapter.check)
-    const out = spawnSync(check.file, check.args, { env: childEnv(config, adapter), timeout: 20_000, encoding: 'utf8', input: '', windowsHide: true, ...check.options })
-    if (out.status !== 0) return { error: `로그인이 필요합니다: ${adapter.login}` }
-  }
-
-  const standIn = engine !== job.engine || job.standIn ? engineLabel(config, engine) : null
-  const show = text => setStatus(project, person.id, 'working', text, { job: job.id, data: { engine, standIn } })
-  show(job.title)
-
-  const plan = adapter.build({ dir: copy.dir, mode: person.mode, model: settings.model, prompt, promptFile })
-  let run
-  try {
-    run = command(path, plan.args)
-  } catch (error) {
-    return { error: error.message }
-  }
-  const child = spawn(run.file, run.args, {
-    cwd: copy.dir, env: childEnv(config, adapter, plan.env), detached: process.platform !== 'win32',
-    stdio: [plan.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true, ...run.options,
+// 문장 검수는 기계가 셀 수 있는 것을 먼저 세어 준다. 판정은 직원이 한다.
+function toneNotes(copy, files) {
+  const notes = files.filter(one => /\.(md|txt)$/i.test(one.path)).flatMap(one => {
+    const after = readText(join(copy.dir, one.path))
+    if (!after) return []
+    const before = readBefore(copy.dir, one.path)
+    return [`## ${one.path}\n${describeTone(checkTone(after), before ? compareFacts(before, after) : null)}`]
   })
-  job.pid = child.pid
-  saveJob(project, job)
-
-  let final = null
-  let text = ''
-  let error = null
-  let stderr = ''
-  let last = { text: '', at: 0 }
-  let stopped = null
-  const stop = why => {
-    stopped ??= why
-    killTree(child.pid)
-  }
-  const timer = setTimeout(() => stop(`${duration(config.timeoutSec * 1000)} 안에 끝나지 않았습니다. 일을 더 작게 나눠 주세요.`), config.timeoutSec * 1000)
-  // 진행 상황을 내보내는 CLI가 처음부터 조용하면 서버가 응답하지 않는 것으로 본다.
-  const silent = adapter.read ? setTimeout(() => stop(`${duration(config.silentSec * 1000)} 동안 응답이 없습니다.`), config.silentSec * 1000) : null
-  const onSignal = () => stop('중단 요청')
-  process.once('SIGINT', onSignal)
-  process.once('SIGTERM', onSignal)
-
-  if (plan.stdin) {
-    child.stdin.on('error', () => {})
-    child.stdin.end(prompt)
-  }
-  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-8000) })
-
-  const lines = createInterface({ input: child.stdout })
-  const reading = (async () => {
-    for await (const line of lines) {
-      clearTimeout(silent)
-      let event = null
-      if (adapter.read && line.trimStart().startsWith('{')) {
-        try { event = JSON.parse(line) } catch { /* 일반 글로 본다 */ }
-      }
-      if (!event) {
-        if (!adapter.read) text += `${line}\n`
-        continue
-      }
-      const got = adapter.read(event) ?? {}
-      if (got.text) text += got.text
-      if (got.final) final = got.final
-      if (got.error) error = got.error
-      if (got.activity && got.activity !== last.text && Date.now() - last.at > 700) {
-        last = { text: got.activity, at: Date.now() }
-        show(got.activity)
-      }
-    }
-  })()
-
-  const code = await new Promise(resolve => {
-    child.once('error', problem => { error = problem.message; resolve(-1) })
-    child.once('close', resolve)
-  })
-  await reading.catch(() => {})
-  clearTimeout(timer)
-  clearTimeout(silent)
-  process.off('SIGINT', onSignal)
-  process.off('SIGTERM', onSignal)
-
-  const cancelled = stopped === '중단 요청' || wasCancelled(project, job.id)
-  if (stopped || cancelled) return { error: stopped ?? '중단 요청', cancelled }
-  const answer = (final ?? text).trim()
-  if (code !== 0 || (error && !answer)) {
-    const why = clip(error || stderr || `종료 코드 ${code}`, 400)
-    return { error: isLoginError(why) ? `로그인이 필요합니다: ${adapter.login} (${why})` : why }
-  }
-  if (answer) return { text: answer }
-  // 파일만 고치고 보고 없이 끝내는 AI가 있다. 한 일이 있으면 실패로 보지 않는다.
-  if (person.mode === 'write' && takeChanges(copy.dir).files.length) return { text: '(보고 없이 파일만 바꿨습니다. 변경분을 직접 확인하세요.)' }
-  return { error: '답변이 비어 있습니다.' }
+  return notes.length ? `# 기계 점검 결과 (참고용. 걸렸다고 모두 문제는 아님)\n${notes.join('\n\n')}` : ''
 }
+
+const readText = path => (existsSync(path) ? readFileSync(path, 'utf8') : '')
 
 const cancelMark = (project, id) => join(jobDir(project, id), 'cancel')
 const wasCancelled = (project, id) => existsSync(cancelMark(project, id))
@@ -285,29 +226,31 @@ export function cancelJob(project, id) {
   return job
 }
 
-function killTree(pid) {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true })
-    return
-  }
-  try { process.kill(-pid, 'SIGTERM') } catch { return }
-  setTimeout(() => { try { process.kill(-pid, 'SIGKILL') } catch { /* 이미 끝남 */ } }, 3000).unref()
-}
-
 export function applyJob(project, id, { skipReview } = {}) {
   const job = readJob(project, id)
   if (!job.files?.length) throw new Error('반영할 변경이 없는 일감입니다.')
   if (job.state !== 'done' && job.state !== 'undone') throw new Error(`반영할 수 없는 일감입니다: ${job.replacedBy ? `${job.replacedBy} 로 대체됨` : job.state}`)
-  requirePass(job, skipReview)
+  requirePass(project, job, job.files.map(one => one.path), skipReview)
   applyPatch(project.root, join(jobDir(project, id), 'patch.diff'))
   saveJob(project, { ...job, state: 'applied', skipReview: skipReview ?? undefined })
-  say(project, 'captain', 'boss', `'${job.title}' 결과를 원본에 반영했습니다. 파일 ${job.files.length}개${skipReview ? ` (리뷰 생략: ${skipReview})` : ''}`, { kind: 'report', job: id, thread: job.thread })
+  tell(project, job, 'captain', 'boss', `'${job.title}' 결과를 원본에 반영했습니다. 파일 ${job.files.length}개${skipReview ? ` (리뷰 생략: ${skipReview})` : ''}`, 'report')
   return job
 }
 
-function requirePass(job, skipReview) {
-  if (job.verdict === 'pass' || skipReview) return
-  throw new Error(`리뷰를 통과하지 않았습니다(${job.verdict ? VERDICT[job.verdict] : '리뷰 전'}). 리뷰를 맡기거나 --skip-review "이유" 를 붙여 주세요.`)
+// 검토 담당의 통과와, 이 파일들을 맡은 검수 부서의 통과가 모두 있어야 한다.
+function requirePass(project, job, paths, skipReview) {
+  if (skipReview) return
+  const hint = '맡기거나 --skip-review "이유" 를 붙여 주세요.'
+  if (job.verdict !== 'pass') throw new Error(`리뷰를 통과하지 않았습니다(${job.verdict ? VERDICT[job.verdict] : '리뷰 전'}). 리뷰를 ${hint}`)
+  for (const one of gatesFor(loadConfig(project.root), paths)) {
+    const verdict = job.gates?.[one.id]
+    if (verdict !== 'pass') throw new Error(`${one.name}의 검수를 통과하지 않았습니다(${verdict ? VERDICT[verdict] : '검수 전'}). run --as ${one.id} --on ${job.id} 로 ${hint}`)
+  }
+}
+
+export function gatesFor(config, paths) {
+  const clean = paths.map(path => path.normalize('NFC').replace(/\\/g, '/').replace(/^\.\//, ''))
+  return config.employees.filter(one => one.gate?.some(prefix => clean.some(path => path.startsWith(prefix.normalize('NFC')))))
 }
 
 // 조사 보고서를 회사 지식으로 남긴다. 누가 조사하고 누가 검토했는지 앞에 적는다.
@@ -315,14 +258,14 @@ export function saveReport(project, id, path, { skipReview, now = new Date() } =
   const job = readJob(project, id)
   const report = readText(join(jobDir(project, id), 'report.md'))
   if (job.kind !== 'research' || !report) throw new Error('저장할 조사 보고서가 없는 일감입니다.')
-  requirePass(job, skipReview)
+  requirePass(project, job, [String(path)], skipReview)
   const file = projectFile(project.root, path)
   if (existsSync(file)) throw new Error(`이미 있는 파일입니다: ${path}`)
   const label = engine => engineLabel(loadConfig(project.root), engine)
   const review = job.verdict === 'pass' ? `${label(job.reviewedBy)}${job.isSameEngine ? ' (작성자와 같은 AI)' : ''}` : `생략 (${skipReview})`
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `---\n제목: ${JSON.stringify(job.title)}\n조사일: ${now.toISOString().slice(0, 10)}\n조사: ${label(job.engine)}\n검토: ${review}\n---\n\n${report.replace(/\n*판정\s*:.*$/, '').trim()}\n`)
-  say(project, 'captain', 'boss', `'${job.title}' 조사 결과를 ${path} 에 저장했습니다.`, { kind: 'report', job: id, thread: job.thread })
+  tell(project, job, 'captain', 'boss', `'${job.title}' 조사 결과를 ${path} 에 저장했습니다.`, 'report')
   return file
 }
 
@@ -339,6 +282,6 @@ export function undoJob(project, id) {
   if (job.state !== 'applied') throw new Error('반영된 일감만 되돌릴 수 있습니다.')
   applyPatch(project.root, join(jobDir(project, id), 'patch.diff'), { reverse: true })
   saveJob(project, { ...job, state: 'undone' })
-  say(project, 'captain', 'boss', `'${job.title}' 반영을 되돌렸습니다.`, { kind: 'report', job: id, thread: job.thread })
+  tell(project, job, 'captain', 'boss', `'${job.title}' 반영을 되돌렸습니다.`, 'report')
   return job
 }

@@ -6,8 +6,10 @@ import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { listAvatars, readAvatar } from './avatars.mjs'
+import { postChat, stopChat } from './chat.mjs'
+import { createDepartment, addDepartment, listAdded, listCatalog, removeDepartment } from './departments.mjs'
 import { cancelJob } from './runner.mjs'
-import { dropOrder, eventsVersion, jobDir, officeHome, projectByKey, readJob, readJson, readState, writeJson } from './store.mjs'
+import { captainAlive, departmentsVersion, eventsVersion, jobDir, officeHome, projectByKey, readJob, readJson, readState, writeJson } from './store.mjs'
 
 const WEB = join(dirname(dirname(fileURLToPath(import.meta.url))), 'web')
 const FILES = {
@@ -21,7 +23,6 @@ const HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
 }
-const MAX_ORDER = 8000
 
 export const serverFile = () => join(officeHome(), 'server.json')
 
@@ -67,7 +68,7 @@ async function handle(req, res, token, port) {
     const pending = existsSync(join(project.dir, 'inbox')) ? readdirSync(join(project.dir, 'inbox')).filter(name => name.endsWith('.json')).length : 0
     const captain = captainAlive(project)
     const avatars = listAvatars()
-    const version = `${eventsVersion(project)}-${pending}-${captain}-${Math.floor(Date.now() / 60_000)}-${JSON.stringify(avatars).length}-${Math.max(0, ...Object.values(avatars).flatMap(one => Object.values(one).map(Number)))}`
+    const version = `${eventsVersion(project)}-${pending}-${captain}-${Math.floor(Date.now() / 60_000)}-${departmentsVersion()}-${JSON.stringify(avatars).length}-${Math.max(0, ...Object.values(avatars).flatMap(one => Object.values(one).map(Number)))}`
     if (url.searchParams.get('since') === version) return send(res, 200, { version })
     return send(res, 200, { version, now: Date.now(), project: { name: project.name, root: project.root }, pending, captain, avatars, state: readState(project) })
   }
@@ -85,13 +86,27 @@ async function handle(req, res, token, port) {
     }
     return send(res, 200, { job, brief: read('brief.md'), report: read('report.md'), diff: read('patch.diff') })
   }
-  if (req.method === 'POST' && url.pathname === '/api/order') {
+  if (req.method === 'POST' && url.pathname === '/api/chat') {
+    const { text, room, replyTo } = await readBody(req)
+    // 답장은 시간이 걸리므로 기다리지 않는다. 화면은 기록을 보고 그린다.
+    return send(res, 200, { id: postChat(project, { text, room, replyTo }).message.id })
+  }
+  if (req.method === 'POST' && url.pathname === '/api/chat/stop') {
+    stopChat(project, (await readBody(req)).room)
+    return send(res, 200, { ok: true })
+  }
+  if (req.method === 'GET' && url.pathname === '/api/departments') {
+    return send(res, 200, { catalog: listCatalog(), added: listAdded() })
+  }
+  if (req.method === 'POST' && url.pathname === '/api/departments') {
     const body = await readBody(req)
-    const text = typeof body.text === 'string' ? body.text.trim() : ''
-    if (!text) throw new Error('지시 내용을 적어 주세요.')
-    if (text.length > MAX_ORDER) throw new Error(`지시는 ${MAX_ORDER}자까지 보낼 수 있습니다.`)
-    const to = readState(project).employees.some(one => one.id === body.to) ? body.to : 'captain'
-    return send(res, 200, { id: dropOrder(project, { text, to }).id })
+    if (body.remove) return send(res, 200, removeDepartment(String(body.remove)))
+    // 화면에서는 준비된 부서와 새로 적은 부서만 받는다. 컴퓨터 안의 다른 폴더는 읽지 않는다.
+    if (body.add) {
+      if (!listCatalog().some(one => one.id === body.add)) throw new Error('준비된 부서가 아닙니다.')
+      return send(res, 200, addDepartment(body.add))
+    }
+    return send(res, 200, createDepartment(body))
   }
   if (req.method === 'POST' && url.pathname === '/api/cancel') {
     const body = await readBody(req)
@@ -99,12 +114,6 @@ async function handle(req, res, token, port) {
     return send(res, 200, { ok: true })
   }
   return send(res, 404, { error: '없는 주소입니다.' })
-}
-
-// 패널이 5초마다 남기는 출근 표시로, 지시를 받을 Claude Code가 켜져 있는지 본다.
-export function captainAlive(project, now = Date.now()) {
-  const beat = readJson(join(project.dir, 'captain.json'))
-  return Boolean(beat && now - beat.at < 20_000)
 }
 
 function sameToken(given = '', expected) {
